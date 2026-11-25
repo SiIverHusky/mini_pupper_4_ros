@@ -11,22 +11,19 @@
 	},
 	"remoteUser": "ros_user",
 	"updateRemoteUserUID": true,
-	"initializeCommand": "if command -v xhost >/dev/null 2>&1; then xhost +local:docker; fi",
 	"postCreateCommand": "/usr/local/bin/build_ws",
+	"postStartCommand": "/usr/local/bin/start_foxglove",
 	"runArgs": [
 		"--name=mp4_ros2_devcontainer",
 		"--network=host",
 		"--cap-add=SYS_PTRACE",
 		"--security-opt=seccomp:unconfined",
 		"--security-opt=apparmor:unconfined",
-		"--volume=/tmp/.X11-unix:/tmp/.X11-unix",
 		"--mount", "type=bind,source=${localWorkspaceFolder}/src/,target=/home/ros_user/ros2_ws/src",
 		"--ipc=host"
 	],
 	"containerEnv": {
-		"DISPLAY": "${localEnv:DISPLAY}",
-		"QT_X11_NO_MITSHM": "1",
-		"LIBGL_ALWAYS_SOFTWARE": "1",
+		"FOXGLOVE_PORT": "8765",
 		"ROS_DOMAIN_ID": "${localEnv:ROS_DOMAIN_ID:42}",
 		"ROS_AUTOMATIC_DISCOVERY_RANGE": "SUBNET"
 	},

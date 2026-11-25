@@ -9,6 +9,7 @@ at upstream commit `d43e5777539b4df1ac4e639692098c7cf9268022`.
 ## Included environment
 
 - ROS 2 Jazzy desktop, RViz, colcon, rosdep, and vcstool
+- Foxglove Bridge for browser-based visualization
 - Nav2, Slam Toolbox, Cartographer, robot_localization, and joystick support
 - Gazebo Harmonic integration, ros2_control, and Mini Pupper controllers dependencies
 - OpenCV, cv_bridge, Flask, serial, GPIO, audio, and tracking dependencies
@@ -23,17 +24,9 @@ under `src/` when adapting the workshop code.
 
 - Linux host with Docker running
 - Visual Studio Code with the **Dev Containers** extension
-- X11 for graphical tools such as RViz and Gazebo
 
-For X11 GUI support on Ubuntu, install `xhost` if it is not already available:
-
-```bash
-sudo apt install x11-xserver-utils
-```
-
-Container creation does not require `xhost`; when available, it authorizes local
-Docker containers to use the display. The default configuration uses host
-networking and software OpenGL. It does not require an NVIDIA GPU.
+The default configuration uses host networking and needs no X11, `xhost`, or
+GPU configuration.
 
 ## Start
 
@@ -50,6 +43,32 @@ To rebuild after adding packages or changing dependencies:
 ```bash
 build_ws
 ```
+
+## Browser visualization with Foxglove
+
+The Foxglove WebSocket bridge starts automatically when the container starts.
+
+1. Open [https://app.foxglove.dev](https://app.foxglove.dev) in a browser.
+2. Select **Open connection** → **Foxglove WebSocket**.
+3. Connect to `ws://localhost:8765`.
+4. Open a ROS topic visualization such as a 3D panel, Image panel, or Plot.
+
+If the browser runs on another machine, replace `localhost` with the Docker
+host's IP address. Host networking exposes port `8765` directly, so no X11
+display or port forwarding is required. Use this setup only on a trusted
+network because the bridge does not provide authentication.
+
+Useful commands inside the container:
+
+```bash
+start_foxglove                         # start if not already running
+ros2 node list | grep foxglove        # verify the bridge node
+cat ~/.ros/log/foxglove_bridge.log    # inspect startup/connection errors
+pkill -x foxglove_bridge              # stop the bridge
+```
+
+Set `FOXGLOVE_PORT` in `.devcontainer/devcontainer.json` if port `8765` is
+already in use, then use the matching browser URL.
 
 ## Connect to a Mini Pupper 4
 

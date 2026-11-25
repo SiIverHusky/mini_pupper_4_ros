@@ -32,6 +32,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     python3-pil python3-pydub python3-serial python3-transforms3d \
     ros-${ROS_DISTRO}-cartographer-ros \
     ros-${ROS_DISTRO}-cv-bridge \
+    ros-${ROS_DISTRO}-foxglove-bridge \
     ros-${ROS_DISTRO}-gz-ros2-control \
     ros-${ROS_DISTRO}-imu-filter-madgwick \
     ros-${ROS_DISTRO}-imu-tools \
@@ -74,8 +75,9 @@ RUN su ${USERNAME} -c "rosdep update" && \
     mkdir -p ${ROS_WORKSPACE}/src && chown -R ${USERNAME}:${USERNAME} ${ROS_WORKSPACE}
 
 COPY build_ws.sh /usr/local/bin/build_ws
+COPY start_foxglove.sh /usr/local/bin/start_foxglove
 COPY minipupper.repos /usr/local/share/mp4-workshop/minipupper.repos
-RUN chmod +x /usr/local/bin/build_ws
+RUN chmod +x /usr/local/bin/build_ws /usr/local/bin/start_foxglove
 
 WORKDIR ${ROS_WORKSPACE}/
 COPY entrypoint.sh /entrypoint.sh
