@@ -58,7 +58,9 @@ start_process() {
         rm -f "${pid_file}"
     fi
 
-    nohup "$@" > "${LOG_DIR}/${name}.log" 2>&1 < /dev/null &
+    # Create a separate session: Dev Containers may SIGHUP the post-start
+    # process group when its shell exits, and x11vnc exits on that signal.
+    nohup setsid "$@" > "${LOG_DIR}/${name}.log" 2>&1 < /dev/null &
     local pid=$!
     echo "${pid}" > "${pid_file}"
     sleep 0.2
