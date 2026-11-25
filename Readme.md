@@ -2,6 +2,8 @@
 
 ROS 2 Jazzy development environment for Mini Pupper 4 workshops on Ubuntu 24.04.
 
+**New here? See [Quick guide: robot control and maze navigation](docs/quickstart_control_and_maze.md).**
+
 The devcontainer configuration was originally obtained from
 [Robotics-Content-Lab/ros2_devcontainer](https://github.com/Robotics-Content-Lab/ros2_devcontainer)
 at upstream commit `d43e5777539b4df1ac4e639692098c7cf9268022`.
