@@ -1,6 +1,6 @@
 # Mini Pupper 4 ROS 2 Workshop Devcontainer
 
-ROS 2 Jazzy development environment for Mini Pupper 4 workshops on Ubuntu 24.04.
+ROS 2 Jazzy development environment for Mini Pupper 4 workshops on Linux, Windows, and macOS.
 
 **New here? See [Quick guide: robot control and maze navigation](docs/quickstart_control_and_maze.md).**
 
@@ -24,18 +24,21 @@ settings and add Gazebo equivalents without copying its legacy application code.
 
 ## Prerequisites
 
-- Linux host with Docker running
 - Visual Studio Code with the **Dev Containers** extension
+- Docker Desktop on Windows/macOS, or Docker Engine on Linux
+- A 64-bit Intel/AMD or ARM64 computer with sufficient memory for ROS 2 and Gazebo
 
-The default configuration uses host networking. Gazebo and RViz2 render through
-a virtual X11 display with Mesa software rendering; no host X11, `xhost`, or GPU
-configuration is required.
+The default profile uses portable bridge networking. Gazebo and RViz2 render
+through virtual X11 displays with Mesa software rendering; no host X11, `xhost`,
+GPU, or ROS 2 host installation is required. Physical-robot networking uses a
+separate profile; see [Cross-platform setup and robot LAN](docs/cross_platform_and_robot_lan.md).
 
 ## Start
 
 1. Open this repository in Visual Studio Code.
 2. Select **Dev Containers: Reopen in Container**.
-3. Wait for the image build and workspace setup to finish.
+3. Choose **Mini Pupper 4 - Portable Simulation** for normal workshop simulation.
+4. Wait for the image build and workspace setup to finish.
 
 The repository's `src/` directory is mounted at `/home/ros_user/ros2_ws/src`.
 The setup imports third-party repositories, runs `rosdep`, and builds any ROS 2
@@ -58,11 +61,11 @@ Two independent virtual desktops start automatically when the container starts:
 Open them in separate browser tabs. Each has its own Xvfb, Openbox, VNC server,
 and noVNC proxy, so no in-container window arrangement is needed.
 
-Both noVNC pages listen on host loopback by default. If VS Code is connected to a
-remote Docker host, forward TCP ports `6080` and `6082` or use SSH tunnels before
-opening the URLs. Automatic VS Code port forwarding is disabled because it can
-collide with host-network listeners; manual forwarding remains available. Do not
-expose these unauthenticated desktops to an untrusted network.
+In the portable profile, VS Code forwards both ports to your local machine. If
+necessary, add TCP ports `6080` and `6082` in VS Code's **Ports** panel. Hardware
+profiles bind noVNC to host loopback; forward those ports when using a remote
+Docker host. Do not expose these unauthenticated desktops to an untrusted
+network.
 
 ### Gazebo Harmonic
 
@@ -178,20 +181,19 @@ Finalized walker and get-up policy bundles are preserved in
 
 ## Connect to a Mini Pupper 4
 
-The container uses `ROS_DOMAIN_ID=42` by default. Set the same domain on the
-robot and host before opening the container, or choose another value:
+The computer and robot must share a LAN and `ROS_DOMAIN_ID` (default `42`). Use
+**Linux Robot LAN** on native Linux or inside a bridged Linux VM. An
+experimental **Docker Desktop Robot LAN** profile is also provided for
+Windows/macOS; it requires Docker Desktop host networking plus explicit
+`MP4_ROBOT_IP` and `MP4_HOST_IP` addresses.
 
-```bash
-export ROS_DOMAIN_ID=42
-```
+See [Cross-platform setup and physical-robot LAN](docs/cross_platform_and_robot_lan.md)
+for profile selection, PowerShell/shell setup, firewall checks, and read-only
+discovery tests before sending motion commands.
 
-`ROS_AUTOMATIC_DISCOVERY_RANGE=SUBNET` allows discovery of the robot over the
-local network. Ensure both machines are on the same network and that the host
-firewall permits ROS 2/DDS traffic.
-
-Robot-specific devices are intentionally not mounted by default, so the same
-container works on workshop PCs. UART, GPIO, camera, and Raspberry Pi system
-configuration still need to be performed on the robot itself.
+Robot UART, GPIO, camera, and Raspberry Pi system configuration remain on the
+robot itself. Directly attached serial devices are intentionally not mounted
+into the portable container.
 
 ## Dependency updates
 

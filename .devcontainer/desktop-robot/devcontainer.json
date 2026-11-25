@@ -1,0 +1,57 @@
+// Windows/macOS LAN profile; requires Docker Desktop host networking and MP4_ROBOT_IP.
+{
+	"name": "Mini Pupper 4 - Docker Desktop Robot LAN (Experimental)",
+	"build": {
+		"dockerfile": "../Dockerfile.base",
+		"context": "..",
+		"args": { "ROS_DISTRO": "jazzy", "USERNAME": "ros_user" }
+	},
+	"remoteUser": "ros_user",
+	"updateRemoteUserUID": true,
+	"postCreateCommand": "/usr/local/bin/build_ws",
+	"postStartCommand": "/usr/local/bin/configure_dds && /usr/local/bin/start_vnc",
+	"runArgs": [
+		"--name=mp4_ros2_devcontainer",
+		"--network=host",
+		"--cap-add=SYS_PTRACE",
+		"--security-opt=seccomp:unconfined",
+		"--security-opt=apparmor:unconfined",
+		"--mount", "type=bind,source=${localWorkspaceFolder}/src/,target=/home/ros_user/ros2_ws/src"
+	],
+	"containerEnv": {
+		"DISPLAY": ":99",
+		"RVIZ_DISPLAY": ":100",
+		"GZ_IP": "127.0.0.1",
+		"LIBGL_ALWAYS_SOFTWARE": "1",
+		"NOVNC_PORT": "6080",
+		"RVIZ_NOVNC_PORT": "6082",
+		"NOVNC_BIND": "127.0.0.1",
+		"VNC_PORT": "5900",
+		"RVIZ_VNC_PORT": "5901",
+		"VNC_RESOLUTION": "1600x900x24",
+		"ROS_DOMAIN_ID": "${localEnv:ROS_DOMAIN_ID:42}",
+		// Explicit peers avoid reliance on multicast through the Desktop VM.
+		"ROS_AUTOMATIC_DISCOVERY_RANGE": "SYSTEM_DEFAULT",
+		"RMW_IMPLEMENTATION": "rmw_cyclonedds_cpp",
+		"MP4_DDS_REQUIRED": "1",
+		"MP4_ROBOT_IP": "${localEnv:MP4_ROBOT_IP}",
+		"MP4_HOST_IP": "${localEnv:MP4_HOST_IP}",
+		"CYCLONEDDS_URI": "file:///home/ros_user/.ros/mp4-cyclonedds.xml"
+	},
+	"customizations": {
+		"vscode": {
+			"settings": { "remote.autoForwardPorts": false },
+			"extensions": [
+				"DotJoshJohnson.xml",
+				"ms-azuretools.vscode-docker",
+				"ranch-hand-robotics.rde-pack",
+				"ms-python.python",
+				"ms-vscode.cpptools",
+				"redhat.vscode-yaml",
+				"smilerobotics.urdf",
+				"twxs.cmake",
+				"yzhang.markdown-all-in-one"
+			]
+		}
+	}
+}

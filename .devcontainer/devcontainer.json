@@ -1,6 +1,6 @@
-// Mini Pupper 4 ROS 2 Jazzy development container for Linux hosts.
+// Portable simulation profile for Linux, Windows, and macOS.
 {
-	"name": "Mini Pupper 4 - ROS 2 Jazzy",
+	"name": "Mini Pupper 4 - Portable Simulation",
 	"build": {
 		"dockerfile": "Dockerfile.base",
 		"context": ".",
@@ -12,15 +12,13 @@
 	"remoteUser": "ros_user",
 	"updateRemoteUserUID": true,
 	"postCreateCommand": "/usr/local/bin/build_ws",
-	"postStartCommand": "/usr/local/bin/start_vnc",
+	"postStartCommand": "/usr/local/bin/configure_dds && /usr/local/bin/start_vnc",
 	"runArgs": [
 		"--name=mp4_ros2_devcontainer",
-		"--network=host",
 		"--cap-add=SYS_PTRACE",
 		"--security-opt=seccomp:unconfined",
 		"--security-opt=apparmor:unconfined",
-		"--mount", "type=bind,source=${localWorkspaceFolder}/src/,target=/home/ros_user/ros2_ws/src",
-		"--ipc=host"
+		"--mount", "type=bind,source=${localWorkspaceFolder}/src/,target=/home/ros_user/ros2_ws/src"
 	],
 	"containerEnv": {
 		"DISPLAY": ":99",
@@ -29,17 +27,23 @@
 		"LIBGL_ALWAYS_SOFTWARE": "1",
 		"NOVNC_PORT": "6080",
 		"RVIZ_NOVNC_PORT": "6082",
-		"NOVNC_BIND": "127.0.0.1",
+		"NOVNC_BIND": "0.0.0.0",
 		"VNC_PORT": "5900",
 		"RVIZ_VNC_PORT": "5901",
 		"VNC_RESOLUTION": "1600x900x24",
 		"ROS_DOMAIN_ID": "${localEnv:ROS_DOMAIN_ID:42}",
-		"ROS_AUTOMATIC_DISCOVERY_RANGE": "SUBNET"
+		// Do not leak simulated nodes onto the workshop LAN.
+		"ROS_AUTOMATIC_DISCOVERY_RANGE": "LOCALHOST"
+	},
+	"forwardPorts": [6080, 6082],
+	"portsAttributes": {
+		"6080": { "label": "Gazebo noVNC", "onAutoForward": "openBrowser" },
+		"6082": { "label": "RViz2 noVNC", "onAutoForward": "notify" }
 	},
 	"customizations": {
 		"vscode": {
 			"settings": {
-				"remote.autoForwardPorts": false
+				"remote.autoForwardPorts": true
 			},
 			"extensions": [
 				"DotJoshJohnson.xml",
