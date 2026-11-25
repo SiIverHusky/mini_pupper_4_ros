@@ -1,0 +1,33 @@
+controller_manager:
+  ros__parameters:
+    update_rate: 1000
+
+    joint_state_broadcaster:
+      type: joint_state_broadcaster/JointStateBroadcaster
+
+    joint_trajectory_controller:
+      type: joint_trajectory_controller/JointTrajectoryController
+
+joint_trajectory_controller:
+  ros__parameters:
+    joints:
+      - front_right_hip_joint
+      - front_right_leg_upper_joint
+      - front_right_leg_lower_joint
+      - front_left_hip_joint
+      - front_left_leg_upper_joint
+      - front_left_leg_lower_joint
+      - back_right_hip_joint
+      - back_right_leg_upper_joint
+      - back_right_leg_lower_joint
+      - back_left_hip_joint
+      - back_left_leg_upper_joint
+      - back_left_leg_lower_joint
+    command_interfaces:
+      - position
+    state_interfaces:
+      - position
+      - velocity
+    allow_partial_joints_goal: false
+    allow_integration_in_goal_trajectories: false
+    open_loop_control: false

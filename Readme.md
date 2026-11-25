@@ -11,7 +11,7 @@ at upstream commit `d43e5777539b4df1ac4e639692098c7cf9268022`.
 - ROS 2 Jazzy desktop, colcon, rosdep, and vcstool
 - Browser desktop with noVNC, Gazebo Harmonic, and preconfigured RViz2
 - Nav2, Slam Toolbox, Cartographer, robot_localization, and joystick support
-- Gazebo Harmonic integration, ros2_control, and Mini Pupper controllers dependencies
+- Gazebo Harmonic integration, ros2_control, and the official SKU2 Stanford trot controller
 - OpenCV, cv_bridge, Flask, serial, GPIO, audio, and tracking dependencies
 - LD06 lidar driver imported from
   [mangdangroboticsclub/ldlidar_stl_ros2](https://github.com/mangdangroboticsclub/ldlidar_stl_ros2)
@@ -76,9 +76,35 @@ ros2 launch mini_pupper_4_gazebo gazebo.launch.py \
 ```
 
 This launch publishes `/clock`, `/joint_states`, `/robot_description`, and `/tf`.
-It currently provides visualization and joint-state integration, not stable
-locomotion. The finalized MuJoCo PPO policies still need a Gazebo/ros2_control
-adapter before they can drive this simulation.
+It provides model visualization without motion controllers by default.
+
+### Stanford locomotion
+
+Run the official Mini Pupper firmware's classical Stanford trot in Gazebo:
+
+```bash
+source ~/ros2_ws/install/setup.bash
+ros2 launch mini_pupper_4_control stanford.launch.py rviz:=true
+```
+
+Gazebo starts physics immediately so `ros2_control` can activate. After both
+controllers report active, publish velocity commands from another sourced
+terminal:
+
+```bash
+# Forward at 0.08 m/s; Ctrl-C stops publishing
+ros2 topic pub -r 10 /cmd_vel geometry_msgs/msg/Twist \
+  "{linear: {x: 0.08}, angular: {z: 0.0}}"
+```
+
+`linear.x` controls forward/backward motion, `linear.y` lateral motion, and
+`angular.z` yaw. Limits are ±0.2 m/s and ±2 rad/s. Commands older than 0.5
+seconds expire and the robot returns to its calibrated stand. Pass
+`run_immediately:=false` only if you intend to activate the controllers manually
+after starting physics; paused simulation prevents normal activation.
+
+This is Gazebo-only control; it does not drive real actuators. The finalized
+MuJoCo PPO policies remain separate assets and do not run in this controller.
 
 ### RViz2 with the calibrated standing pose
 

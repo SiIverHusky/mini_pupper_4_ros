@@ -2,7 +2,7 @@
 
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription
-from launch.conditions import IfCondition
+from launch.conditions import IfCondition, UnlessCondition
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import (
     Command,
@@ -29,6 +29,7 @@ def generate_launch_description():
     world_name = LaunchConfiguration("world_name")
     run_immediately = LaunchConfiguration("run_immediately")
     headless = LaunchConfiguration("headless")
+    controllers = LaunchConfiguration("controllers")
     run_flag = PythonExpression(
         ["'-r ' if '", run_immediately, "' == 'true' else ''"]
     )
@@ -65,6 +66,11 @@ def generate_launch_description():
                 default_value="false",
                 description="Run only the Gazebo server, without its GUI.",
             ),
+            DeclareLaunchArgument(
+                "controllers",
+                default_value="false",
+                description="Enable ros2_control and spawn position controllers.",
+            ),
             IncludeLaunchDescription(
                 PythonLaunchDescriptionSource(
                     PathJoinSubstitution(
@@ -79,10 +85,16 @@ def generate_launch_description():
             Node(
                 package="ros_gz_bridge",
                 executable="parameter_bridge",
+                arguments=["/clock@rosgraph_msgs/msg/Clock[gz.msgs.Clock"],
+                output="screen",
+            ),
+            Node(
+                package="ros_gz_bridge",
+                executable="parameter_bridge",
                 arguments=[
-                    "/clock@rosgraph_msgs/msg/Clock[gz.msgs.Clock",
-                    "/joint_states@sensor_msgs/msg/JointState[gz.msgs.Model",
+                    "/joint_states@sensor_msgs/msg/JointState[gz.msgs.Model"
                 ],
+                condition=UnlessCondition(controllers),
                 output="screen",
             ),
             Node(
@@ -91,7 +103,10 @@ def generate_launch_description():
                 parameters=[
                     {
                         "robot_description": ParameterValue(
-                            Command(["xacro ", model_path]), value_type=str
+                            Command(
+                                ["xacro ", model_path, " use_ros2_control:=", controllers]
+                            ),
+                            value_type=str,
                         ),
                         "publish_frequency": 30.0,
                         "use_sim_time": True,
@@ -112,6 +127,20 @@ def generate_launch_description():
                     "-z",
                     "0.25",
                 ],
+                output="screen",
+            ),
+            Node(
+                package="controller_manager",
+                executable="spawner",
+                arguments=["joint_state_broadcaster"],
+                condition=IfCondition(controllers),
+                output="screen",
+            ),
+            Node(
+                package="controller_manager",
+                executable="spawner",
+                arguments=["joint_trajectory_controller"],
+                condition=IfCondition(controllers),
                 output="screen",
             ),
             Node(

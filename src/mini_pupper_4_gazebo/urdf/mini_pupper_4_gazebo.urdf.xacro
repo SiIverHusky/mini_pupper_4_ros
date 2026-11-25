@@ -1,11 +1,90 @@
 <?xml version="1.0"?>
 <robot name="mini_pupper_4_plus" xmlns:xacro="http://www.ros.org/wiki/xacro">
+  <xacro:arg name="use_ros2_control" default="false"/>
   <xacro:include filename="$(find mini_pupper_4_description)/urdf/sku_2_urdf_fixed.urdf" />
 
-  <!-- Gazebo-specific extension; the finalized robot URDF remains unchanged. -->
-  <gazebo>
-    <plugin filename="gz-sim-joint-state-publisher-system" name="gz::sim::systems::JointStatePublisher">
-      <topic>joint_states</topic>
-    </plugin>
-  </gazebo>
+  <!-- Keep the finalized SKU2 geometry unchanged; simulation control is additive. -->
+  <xacro:unless value="$(arg use_ros2_control)">
+    <gazebo>
+      <plugin filename="gz-sim-joint-state-publisher-system" name="gz::sim::systems::JointStatePublisher">
+        <topic>joint_states</topic>
+      </plugin>
+    </gazebo>
+  </xacro:unless>
+
+  <xacro:if value="$(arg use_ros2_control)">
+    <ros2_control name="GazeboSimSystem" type="system">
+      <hardware>
+        <plugin>gz_ros2_control/GazeboSimSystem</plugin>
+      </hardware>
+      <joint name="front_right_hip_joint">
+        <command_interface name="position"/>
+        <state_interface name="position"><param name="initial_value">0.0</param></state_interface>
+        <state_interface name="velocity"/>
+      </joint>
+      <joint name="front_right_leg_upper_joint">
+        <command_interface name="position"/>
+        <state_interface name="position"><param name="initial_value">0.18360514665129954</param></state_interface>
+        <state_interface name="velocity"/>
+      </joint>
+      <joint name="front_right_leg_lower_joint">
+        <command_interface name="position"/>
+        <state_interface name="position"><param name="initial_value">0.24023235423225536</param></state_interface>
+        <state_interface name="velocity"/>
+      </joint>
+      <joint name="front_left_hip_joint">
+        <command_interface name="position"/>
+        <state_interface name="position"><param name="initial_value">0.0</param></state_interface>
+        <state_interface name="velocity"/>
+      </joint>
+      <joint name="front_left_leg_upper_joint">
+        <command_interface name="position"/>
+        <state_interface name="position"><param name="initial_value">-0.18360514665129954</param></state_interface>
+        <state_interface name="velocity"/>
+      </joint>
+      <joint name="front_left_leg_lower_joint">
+        <command_interface name="position"/>
+        <state_interface name="position"><param name="initial_value">-0.24023235423225536</param></state_interface>
+        <state_interface name="velocity"/>
+      </joint>
+      <joint name="back_right_hip_joint">
+        <command_interface name="position"/>
+        <state_interface name="position"><param name="initial_value">0.0</param></state_interface>
+        <state_interface name="velocity"/>
+      </joint>
+      <joint name="back_right_leg_upper_joint">
+        <command_interface name="position"/>
+        <state_interface name="position"><param name="initial_value">0.18360514665129954</param></state_interface>
+        <state_interface name="velocity"/>
+      </joint>
+      <joint name="back_right_leg_lower_joint">
+        <command_interface name="position"/>
+        <state_interface name="position"><param name="initial_value">0.24023235423225536</param></state_interface>
+        <state_interface name="velocity"/>
+      </joint>
+      <joint name="back_left_hip_joint">
+        <command_interface name="position"/>
+        <state_interface name="position"><param name="initial_value">0.0</param></state_interface>
+        <state_interface name="velocity"/>
+      </joint>
+      <joint name="back_left_leg_upper_joint">
+        <command_interface name="position"/>
+        <state_interface name="position"><param name="initial_value">-0.18360514665129954</param></state_interface>
+        <state_interface name="velocity"/>
+      </joint>
+      <joint name="back_left_leg_lower_joint">
+        <command_interface name="position"/>
+        <state_interface name="position"><param name="initial_value">-0.24023235423225536</param></state_interface>
+        <state_interface name="velocity"/>
+      </joint>
+    </ros2_control>
+
+    <gazebo>
+      <plugin filename="libgz_ros2_control-system.so" name="gz_ros2_control::GazeboSimROS2ControlPlugin">
+        <parameters>$(find mini_pupper_4_gazebo)/config/controllers.yaml</parameters>
+        <hold_joints>true</hold_joints>
+        <position_proportional_gain>0.5</position_proportional_gain>
+      </plugin>
+    </gazebo>
+  </xacro:if>
 </robot>
