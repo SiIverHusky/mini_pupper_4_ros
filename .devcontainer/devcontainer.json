@@ -23,7 +23,7 @@
 		"--ipc=host"
 	],
 	"containerEnv": {
-		"DISPLAY": ":0",
+		"DISPLAY": ":99",
 		"FOXGLOVE_PORT": "8765",
 		"GZ_IP": "127.0.0.1",
 		"LIBGL_ALWAYS_SOFTWARE": "1",

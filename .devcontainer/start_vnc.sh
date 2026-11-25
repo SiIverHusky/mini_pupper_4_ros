@@ -2,7 +2,8 @@
 # Start an X11 desktop exposed through x11vnc and noVNC.
 set -euo pipefail
 
-DISPLAY=${DISPLAY:-:0}
+# Avoid the host's usual :0 X server when host networking shares abstract sockets.
+DISPLAY=${DISPLAY:-:99}
 VNC_PORT=${VNC_PORT:-5900}
 NOVNC_PORT=${NOVNC_PORT:-6080}
 NOVNC_BIND=${NOVNC_BIND:-127.0.0.1}

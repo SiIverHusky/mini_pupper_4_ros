@@ -9,7 +9,7 @@ ARG USER_GID=$USER_UID
 ENV ROS_DISTRO=$ROS_DISTRO
 ENV DEBIAN_FRONTEND=noninteractive
 ENV ROS_WORKSPACE=/home/${USERNAME}/ros2_ws
-ENV DISPLAY=:0
+ENV DISPLAY=:99
 ENV LIBGL_ALWAYS_SOFTWARE=1
 
 # Set the shell to support the "source" command

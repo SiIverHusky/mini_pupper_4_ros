@@ -104,7 +104,9 @@ cat ~/.ros/log/Xvfb.log          # virtual display log
 
 Set `NOVNC_PORT`, `VNC_PORT`, or `VNC_RESOLUTION` in
 `.devcontainer/devcontainer.json` if the defaults conflict with other services.
-`DISPLAY=:0` and `LIBGL_ALWAYS_SOFTWARE=1` are already configured.
+`DISPLAY=:99` and `LIBGL_ALWAYS_SOFTWARE=1` are already configured. Display
+`:99` intentionally avoids the host's usual `:0` X server when host networking
+shares abstract X11 sockets.
 
 ## Visualize Mini Pupper 4+ in Foxglove
 
