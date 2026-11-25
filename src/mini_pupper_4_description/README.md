@@ -12,7 +12,7 @@ source ~/ros2_ws/install/setup.bash
 ros2 launch mini_pupper_4_description visualization.launch.py rviz:=true
 ```
 
-Omit `rviz:=true` when using Foxglove or another external visualizer.
+Omit `rviz:=true` for headless use or another external visualizer.
 
 This publishes:
 
@@ -27,9 +27,8 @@ ros2 launch mini_pupper_4_description visualization.launch.py \
   publish_joint_states:=false
 ```
 
-In Foxglove, add a **3D** panel, select `base_link` as the reference frame, and
-enable `/robot_description` under **Topics**. Keep `/tf` enabled. With RViz2,
-use the installed preconfigured view automatically opened by `rviz:=true`.
+With RViz2, use the installed preconfigured view automatically opened by
+`rviz:=true`.
 
 The source URDF models the body and 12 leg joints. Optional accessories shown in
 the MuJoCo model are not added to this finalized URDF.

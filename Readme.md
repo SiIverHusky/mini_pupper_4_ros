@@ -10,7 +10,6 @@ at upstream commit `d43e5777539b4df1ac4e639692098c7cf9268022`.
 
 - ROS 2 Jazzy desktop, colcon, rosdep, and vcstool
 - Browser desktop with noVNC, Gazebo Harmonic, and preconfigured RViz2
-- Foxglove Bridge for optional lightweight browser visualization
 - Nav2, Slam Toolbox, Cartographer, robot_localization, and joystick support
 - Gazebo Harmonic integration, ros2_control, and Mini Pupper controllers dependencies
 - OpenCV, cv_bridge, Flask, serial, GPIO, audio, and tracking dependencies
@@ -108,62 +107,11 @@ Set `NOVNC_PORT`, `VNC_PORT`, or `VNC_RESOLUTION` in
 `:99` intentionally avoids the host's usual `:0` X server when host networking
 shares abstract X11 sockets.
 
-## Visualize Mini Pupper 4+ in Foxglove
+## Mini Pupper 4+ model and policy assets
 
 The finalized SKU2 URDF and meshes are in `src/mini_pupper_4_description`.
 Finalized walker and get-up policy bundles are preserved in
 `src/mini_pupper_4_policies`; they do not start any motor control.
-
-Start the calibrated standing robot model:
-
-```bash
-source ~/ros2_ws/install/setup.bash
-ros2 launch mini_pupper_4_description visualization.launch.py
-```
-
-This publishes `/robot_description`, `/joint_states`, and `/tf`. In Foxglove,
-add a **3D** panel, choose `base_link` as its reference frame, and enable the
-`/robot_description` topic's eye icon under **Topics**. The standing pose comes
-from the SKU2 calibration; no simulation or physical robot is required. Hide
-the large joint arrows by setting **Show axis → Off** in the robot topic's
-settings.
-
-To use joint states from a robot driver or controller instead, launch with
-`publish_joint_states:=false`.
-
-## Browser visualization with Foxglove
-
-The Foxglove WebSocket bridge starts automatically when the container starts.
-
-1. Open [https://app.foxglove.dev](https://app.foxglove.dev) in a browser.
-2. Select **Open connection** → **Foxglove WebSocket**.
-3. Connect to `ws://localhost:8765`.
-4. Open a ROS topic visualization such as a 3D panel, Image panel, or Plot.
-
-If the browser runs on another machine, replace `localhost` with the Docker
-host's IP address. Host networking exposes port `8765` directly, so no X11
-display or port forwarding is required. Use this setup only on a trusted
-network because the bridge does not provide authentication.
-
-Useful commands inside the container:
-
-```bash
-start_foxglove                         # start if not already running
-ros2 node list | grep foxglove        # verify the bridge node
-cat ~/.ros/log/foxglove_bridge.log    # inspect startup/connection errors
-pkill -x foxglove_bridge              # stop the bridge
-```
-
-After rebuilding packages while the bridge is running, restart it so newly
-installed mesh packages are visible:
-
-```bash
-pkill -x foxglove_bridge
-start_foxglove
-```
-
-Set `FOXGLOVE_PORT` in `.devcontainer/devcontainer.json` if port `8765` is
-already in use, then use the matching browser URL.
 
 ## Connect to a Mini Pupper 4
 
