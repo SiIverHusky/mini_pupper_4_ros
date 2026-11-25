@@ -2,4 +2,4 @@ repositories:
   ldlidar_stl_ros:
     type: git
     url: https://github.com/mangdangroboticsclub/ldlidar_stl_ros2.git
-    version: master
+    version: 9c1aefced516f03933d656e6f42dc5515aaf72d7

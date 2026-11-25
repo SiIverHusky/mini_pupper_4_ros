@@ -40,3 +40,20 @@ ros2 launch mini_pupper_4_control stanford.launch.py rviz:=true
 
 The Stanford launch enables `controllers:=true` automatically. See its README
 for `/cmd_vel` examples and safety limits.
+
+## LiDAR and odometry
+
+The Stanford controller launch accepts `lidar:=true odometry:=true`. The
+simulated LD06 publishes `/scan`; ground-truth Gazebo odometry publishes `/odom`
+and `odom -> base_link`. These are disabled by default.
+
+For a ready-to-run maze workshop with SLAM Toolbox and Nav2:
+
+```bash
+ros2 launch mini_pupper_4_navigation maze.launch.py
+```
+
+See `mini_pupper_4_navigation` for physical LD06 setup.
+
+**Limitations:** this package does not provide a PPO runner or real motor
+control. Gazebo and RViz2 visualize robot state.

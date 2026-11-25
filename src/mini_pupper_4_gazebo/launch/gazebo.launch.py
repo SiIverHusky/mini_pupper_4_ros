@@ -31,6 +31,8 @@ def generate_launch_description():
     run_immediately = LaunchConfiguration("run_immediately")
     headless = LaunchConfiguration("headless")
     controllers = LaunchConfiguration("controllers")
+    lidar = LaunchConfiguration("lidar")
+    odometry = LaunchConfiguration("odometry")
     rviz_display = LaunchConfiguration("rviz_display")
     run_flag = PythonExpression(
         ["'-r ' if '", run_immediately, "' == 'true' else ''"]
@@ -74,6 +76,25 @@ def generate_launch_description():
                 description="Enable ros2_control and spawn position controllers.",
             ),
             DeclareLaunchArgument(
+                "lidar",
+                default_value="false",
+                description="Attach a simulated LD06 and bridge /scan.",
+            ),
+            DeclareLaunchArgument(
+                "odometry",
+                default_value="false",
+                description="Publish Gazebo ground-truth /odom and odom->base_link TF.",
+            ),
+            DeclareLaunchArgument(
+                "spawn_x", default_value="0.0", description="Initial model X position."
+            ),
+            DeclareLaunchArgument(
+                "spawn_y", default_value="0.0", description="Initial model Y position."
+            ),
+            DeclareLaunchArgument(
+                "spawn_yaw", default_value="0.0", description="Initial model yaw."
+            ),
+            DeclareLaunchArgument(
                 "rviz_display",
                 default_value=EnvironmentVariable("RVIZ_DISPLAY", default_value=":100"),
                 description="X display for the separate RViz2 noVNC desktop.",
@@ -105,13 +126,39 @@ def generate_launch_description():
                 output="screen",
             ),
             Node(
+                package="ros_gz_bridge",
+                executable="parameter_bridge",
+                arguments=["/scan@sensor_msgs/msg/LaserScan[gz.msgs.LaserScan"],
+                condition=IfCondition(lidar),
+                output="screen",
+            ),
+            Node(
+                package="ros_gz_bridge",
+                executable="parameter_bridge",
+                arguments=["/odom@nav_msgs/msg/Odometry[gz.msgs.Odometry"],
+                condition=IfCondition(odometry),
+                output="screen",
+            ),
+            Node(
+                package="ros_gz_bridge",
+                executable="parameter_bridge",
+                arguments=["/tf@tf2_msgs/msg/TFMessage[gz.msgs.Pose_V"],
+                condition=IfCondition(odometry),
+                output="screen",
+            ),
+            Node(
                 package="robot_state_publisher",
                 executable="robot_state_publisher",
                 parameters=[
                     {
                         "robot_description": ParameterValue(
                             Command(
-                                ["xacro ", model_path, " use_ros2_control:=", controllers]
+                                [
+                                    "xacro ", model_path,
+                                    " use_ros2_control:=", controllers,
+                                    " lidar:=", lidar,
+                                    " odometry:=", odometry,
+                                ]
                             ),
                             value_type=str,
                         ),
@@ -133,6 +180,12 @@ def generate_launch_description():
                     "mini_pupper_4_plus",
                     "-z",
                     "0.25",
+                    "-x",
+                    LaunchConfiguration("spawn_x"),
+                    "-y",
+                    LaunchConfiguration("spawn_y"),
+                    "-Y",
+                    LaunchConfiguration("spawn_yaw"),
                 ],
                 output="screen",
             ),

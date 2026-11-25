@@ -13,8 +13,9 @@ from launch_ros.substitutions import FindPackageShare
 
 
 def generate_launch_description():
+    gazebo_share = FindPackageShare("mini_pupper_4_gazebo")
     gazebo_launch = PathJoinSubstitution(
-        [FindPackageShare("mini_pupper_4_gazebo"), "launch", "gazebo.launch.py"]
+        [gazebo_share, "launch", "gazebo.launch.py"]
     )
 
     return LaunchDescription(
@@ -35,6 +36,25 @@ def generate_launch_description():
                 default_value=EnvironmentVariable("RVIZ_DISPLAY", default_value=":100"),
                 description="X display for the separate RViz2 noVNC desktop.",
             ),
+            DeclareLaunchArgument(
+                "world",
+                default_value=PathJoinSubstitution(
+                    [gazebo_share, "worlds", "mini_pupper_4.sdf"]
+                ),
+                description="Gazebo world path.",
+            ),
+            DeclareLaunchArgument(
+                "world_name", default_value="mini_pupper_4", description="Gazebo world name."
+            ),
+            DeclareLaunchArgument(
+                "lidar", default_value="false", description="Enable the simulated LD06."
+            ),
+            DeclareLaunchArgument(
+                "odometry", default_value="false", description="Enable Gazebo odometry."
+            ),
+            DeclareLaunchArgument("spawn_x", default_value="0.0"),
+            DeclareLaunchArgument("spawn_y", default_value="0.0"),
+            DeclareLaunchArgument("spawn_yaw", default_value="0.0"),
             IncludeLaunchDescription(
                 PythonLaunchDescriptionSource(gazebo_launch),
                 launch_arguments={
@@ -43,6 +63,13 @@ def generate_launch_description():
                     "rviz": LaunchConfiguration("rviz"),
                     "headless": LaunchConfiguration("headless"),
                     "rviz_display": LaunchConfiguration("rviz_display"),
+                    "world": LaunchConfiguration("world"),
+                    "world_name": LaunchConfiguration("world_name"),
+                    "lidar": LaunchConfiguration("lidar"),
+                    "odometry": LaunchConfiguration("odometry"),
+                    "spawn_x": LaunchConfiguration("spawn_x"),
+                    "spawn_y": LaunchConfiguration("spawn_y"),
+                    "spawn_yaw": LaunchConfiguration("spawn_yaw"),
                 }.items(),
             ),
             Node(

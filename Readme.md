@@ -17,8 +17,8 @@ at upstream commit `d43e5777539b4df1ac4e639692098c7cf9268022`.
   [mangdangroboticsclub/ldlidar_stl_ros2](https://github.com/mangdangroboticsclub/ldlidar_stl_ros2)
 
 The dependency selection follows the Mini Pupper 4 ROS 2 workspace in
-`../ros2jazzympv2`. Its application packages are not copied here yet; add them
-under `src/` when adapting the workshop code.
+`../ros2jazzympv2`. The workshop packages under `src/` adapt its proven hardware
+settings and add Gazebo equivalents without copying its legacy application code.
 
 ## Prerequisites
 
@@ -112,6 +112,30 @@ after starting physics; paused simulation prevents normal activation.
 
 This is Gazebo-only control; it does not drive real actuators. The finalized
 MuJoCo PPO policies remain separate assets and do not run in this controller.
+
+### LiDAR maze SLAM and navigation
+
+Run the complete simulated workshop:
+
+```bash
+source ~/ros2_ws/install/setup.bash
+ros2 launch mini_pupper_4_navigation maze.launch.py
+```
+
+Gazebo opens on port `6080`; RViz2 opens on port `6082`. The robot starts near
+`(-1.6, -1.6)`. Use **2D Goal Pose** in RViz2 to navigate to the green exit near
+`(1.6, -1.6)`. This launch starts the LD06-equivalent scanner, ground-truth
+odometry, SLAM Toolbox, Nav2, and Stanford locomotion. The global costmap
+uses a fixed 6 m window so the initially unmapped exit remains a valid goal;
+SLAM map corrections are copied into that window without resizing it.
+For a guided demonstration through four corridor waypoints, run
+`ros2 run mini_pupper_4_navigation navigate_maze.py` after Nav2 becomes active.
+
+For a physical LD06, expose its serial device to the container and follow
+`src/mini_pupper_4_navigation/README.md`. The default port is `/dev/ttyAMA2`;
+USB adapters normally use `/dev/ttyUSB0`. Physical hardware requires on-robot
+validation and an external base that provides odometry/TF, accepts `/cmd_vel`,
+and stops motors when commands time out.
 
 ### RViz2 with the calibrated standing pose
 

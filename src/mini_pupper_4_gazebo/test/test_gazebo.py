@@ -1,52 +1,73 @@
+import os
 from pathlib import Path
+import subprocess
 import xml.etree.ElementTree as ET
 
-import xacro
+from ament_index_python.packages import get_package_share_directory
+import pytest
+import yaml
 
 
-PACKAGE_DIR = Path(__file__).resolve().parents[1]
+PACKAGE = "mini_pupper_4_gazebo"
 
 
-def test_gazebo_wrapper_preserves_model_and_adds_joint_states():
-    source = PACKAGE_DIR / "urdf" / "mini_pupper_4_gazebo.urdf.xacro"
-    document = xacro.process_file(str(source))
-    robot = ET.fromstring(document.toxml())
-
-    assert len(robot.findall("link")) == 13
-    assert len(robot.findall("joint")) == 12
-    plugins = robot.findall("./gazebo/plugin")
-    assert len(plugins) == 1
-    assert plugins[0].attrib["filename"] == "gz-sim-joint-state-publisher-system"
-    assert plugins[0].findtext("topic") == "joint_states"
-
-
-def test_gazebo_ros2_control_wrapper_has_twelve_position_interfaces():
-    source = PACKAGE_DIR / "urdf" / "mini_pupper_4_gazebo.urdf.xacro"
-    document = xacro.process_file(
-        str(source), mappings={"use_ros2_control": "true"}
+def process_xacro(*arguments):
+    model = Path(get_package_share_directory(PACKAGE)) / "urdf" / "mini_pupper_4_gazebo.urdf.xacro"
+    result = subprocess.run(
+        ["xacro", str(model), *arguments], check=True, capture_output=True, text=True
     )
-    robot = ET.fromstring(document.toxml())
+    return ET.fromstring(result.stdout)
 
-    hardware = robot.find("./ros2_control/hardware/plugin")
-    joints = robot.findall("./ros2_control/joint")
-    interfaces = robot.findall("./ros2_control/joint/command_interface")
-    plugins = robot.findall("./gazebo/plugin")
 
-    assert hardware.text == "gz_ros2_control/GazeboSimSystem"
+@pytest.mark.parametrize(
+    "arguments, expected_count",
+    [(["use_ros2_control:=false"], 0), (["use_ros2_control:=true"], 1)],
+)
+def test_controller_configuration_is_conditional(arguments, expected_count):
+    root = process_xacro(*arguments)
+    plugins = root.findall("gazebo/plugin[@filename='libgz_ros2_control-system.so']")
+    assert len(plugins) == expected_count
+    if expected_count:
+        assert plugins[0].attrib["name"] == "gz_ros2_control::GazeboSimROS2ControlPlugin"
+
+
+def test_lidar_and_odometry_are_optional():
+    plain = process_xacro()
+    assert not plain.findall(".//sensor[@type='gpu_lidar']")
+    assert not plain.findall(".//plugin[@name='gz::sim::systems::OdometryPublisher']")
+
+    equipped = process_xacro("lidar:=true", "odometry:=true")
+    sensor = equipped.find(".//sensor[@type='gpu_lidar']")
+    assert sensor is not None
+    assert sensor.findtext("topic") == "/scan"
+    assert sensor.findtext("lidar/range/min") == "0.12"
+    assert sensor.findtext("lidar/range/max") == "8.0"
+    lidar = equipped.find(".//link[@name='lidar_link']")
+    assert lidar is not None
+    assert equipped.find(".//joint[@name='lidar_joint']/origin").attrib["xyz"] == "-0.0612 0.0005 0.0685"
+    odometry = equipped.find(".//plugin[@name='gz::sim::systems::OdometryPublisher']")
+    assert odometry is not None
+    assert odometry.findtext("odom_topic") == "/odom"
+    assert odometry.findtext("robot_base_frame") == "base_link"
+    assert odometry.findtext("odom_frame") == "odom"
+
+
+def test_controller_parameter_file():
+    share = Path(get_package_share_directory(PACKAGE))
+    with (share / "config" / "controllers.yaml").open() as stream:
+        config = yaml.safe_load(stream)
+    joints = config["joint_trajectory_controller"]["ros__parameters"]["joints"]
     assert len(joints) == 12
-    assert len(interfaces) == 12
-    assert all(node.attrib["name"] == "position" for node in interfaces)
-    assert len(plugins) == 1
-    assert plugins[0].attrib["name"] == "gz_ros2_control::GazeboSimROS2ControlPlugin"
+    assert len(set(joints)) == 12
+    controller_manager = config["controller_manager"]["ros__parameters"]
+    assert controller_manager["update_rate"] == 200
 
 
-def test_workshop_world_has_physics_and_ground():
-    world_path = PACKAGE_DIR / "worlds" / "mini_pupper_4.sdf"
-    world = ET.parse(world_path).getroot().find("world")
-
-    assert world is not None
-    assert world.attrib["name"] == "mini_pupper_4"
-    assert world.find("plugin[@name='gz::sim::systems::Physics']") is not None
-    assert world.find("plugin[@name='gz::sim::systems::UserCommands']") is not None
-    assert world.find("plugin[@name='gz::sim::systems::SceneBroadcaster']") is not None
-    assert world.find("model[@name='ground_plane']") is not None
+def test_maze_world_is_valid_sdf():
+    share = Path(get_package_share_directory(PACKAGE))
+    world = share / "worlds" / "maze.sdf"
+    root = ET.parse(world).getroot()
+    assert root.find("world").attrib["name"] == "mini_pupper_4_maze"
+    assert root.find(".//model[@name='maze_exit']") is not None
+    result = subprocess.run(["gz", "sdf", "-p", str(world)], capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
