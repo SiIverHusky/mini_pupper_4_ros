@@ -9,7 +9,8 @@ source ~/ros2_ws/install/setup.bash
 ros2 launch mini_pupper_4_gazebo gazebo.launch.py
 ```
 
-To start physics immediately or open RViz2 beside Gazebo:
+To start physics immediately or open RViz2 in its separate noVNC desktop
+(<http://localhost:6082/vnc.html?autoconnect=true&resize=scale>):
 
 ```bash
 ros2 launch mini_pupper_4_gazebo gazebo.launch.py run_immediately:=true rviz:=true

@@ -6,6 +6,7 @@ from launch.conditions import IfCondition, UnlessCondition
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import (
     Command,
+    EnvironmentVariable,
     LaunchConfiguration,
     PathJoinSubstitution,
     PythonExpression,
@@ -30,6 +31,7 @@ def generate_launch_description():
     run_immediately = LaunchConfiguration("run_immediately")
     headless = LaunchConfiguration("headless")
     controllers = LaunchConfiguration("controllers")
+    rviz_display = LaunchConfiguration("rviz_display")
     run_flag = PythonExpression(
         ["'-r ' if '", run_immediately, "' == 'true' else ''"]
     )
@@ -70,6 +72,11 @@ def generate_launch_description():
                 "controllers",
                 default_value="false",
                 description="Enable ros2_control and spawn position controllers.",
+            ),
+            DeclareLaunchArgument(
+                "rviz_display",
+                default_value=EnvironmentVariable("RVIZ_DISPLAY", default_value=":100"),
+                description="X display for the separate RViz2 noVNC desktop.",
             ),
             IncludeLaunchDescription(
                 PythonLaunchDescriptionSource(
@@ -148,6 +155,7 @@ def generate_launch_description():
                 executable="rviz2",
                 arguments=["-d", rviz_config],
                 parameters=[{"use_sim_time": True}],
+                additional_env={"DISPLAY": rviz_display},
                 condition=IfCondition(LaunchConfiguration("rviz")),
                 output="screen",
             ),

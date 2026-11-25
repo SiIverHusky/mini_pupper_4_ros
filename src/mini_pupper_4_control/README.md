@@ -8,7 +8,8 @@ source ~/ros2_ws/install/setup.bash
 ros2 launch mini_pupper_4_control stanford.launch.py rviz:=true
 ```
 
-Gazebo starts physics immediately so `ros2_control` can activate. Command the
+Gazebo starts physics immediately so `ros2_control` can activate. Gazebo uses
+noVNC port `6080`; RViz2 uses its independent desktop on port `6082`. Command the
 robot from another sourced terminal after both controllers report active:
 
 ```bash

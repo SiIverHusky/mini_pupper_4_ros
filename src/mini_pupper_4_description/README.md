@@ -27,8 +27,9 @@ ros2 launch mini_pupper_4_description visualization.launch.py \
   publish_joint_states:=false
 ```
 
-With RViz2, use the installed preconfigured view automatically opened by
-`rviz:=true`.
+With RViz2, the installed preconfigured view opens automatically by
+`rviz:=true` on the separate noVNC desktop at
+<http://localhost:6082/vnc.html?autoconnect=true&resize=scale>.
 
 The source URDF models the body and 12 leg joints. Optional accessories shown in
 the MuJoCo model are not added to this finalized URDF.

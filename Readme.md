@@ -9,7 +9,7 @@ at upstream commit `d43e5777539b4df1ac4e639692098c7cf9268022`.
 ## Included environment
 
 - ROS 2 Jazzy desktop, colcon, rosdep, and vcstool
-- Browser desktop with noVNC, Gazebo Harmonic, and preconfigured RViz2
+- Separate browser desktops for Gazebo Harmonic and preconfigured RViz2
 - Nav2, Slam Toolbox, Cartographer, robot_localization, and joystick support
 - Gazebo Harmonic integration, ros2_control, and the official SKU2 Stanford trot controller
 - OpenCV, cv_bridge, Flask, serial, GPIO, audio, and tracking dependencies
@@ -48,13 +48,19 @@ source ~/ros2_ws/install/setup.bash
 
 ## Browser desktop: Gazebo and RViz2
 
-The virtual desktop starts automatically when the container starts. Open:
+Two independent virtual desktops start automatically when the container starts:
 
-<http://localhost:6080/vnc.html?autoconnect=true&resize=scale>
+- **Gazebo:** <http://localhost:6080/vnc.html?autoconnect=true&resize=scale> (`DISPLAY=:99`)
+- **RViz2:** <http://localhost:6082/vnc.html?autoconnect=true&resize=scale> (`DISPLAY=:100`)
 
-The noVNC page listens on host loopback by default. If VS Code is connected to a
-remote Docker host, forward TCP port `6080` or use an SSH tunnel before opening
-the URL. Do not expose this unauthenticated desktop to an untrusted network.
+Open them in separate browser tabs. Each has its own Xvfb, Openbox, VNC server,
+and noVNC proxy, so no in-container window arrangement is needed.
+
+Both noVNC pages listen on host loopback by default. If VS Code is connected to a
+remote Docker host, forward TCP ports `6080` and `6082` or use SSH tunnels before
+opening the URLs. Automatic VS Code port forwarding is disabled because it can
+collide with host-network listeners; manual forwarding remains available. Do not
+expose these unauthenticated desktops to an untrusted network.
 
 ### Gazebo Harmonic
 
@@ -65,7 +71,8 @@ source ~/ros2_ws/install/setup.bash
 ros2 launch mini_pupper_4_gazebo gazebo.launch.py
 ```
 
-The Gazebo window appears in the noVNC desktop. The included world has a
+The Gazebo window appears in the primary noVNC desktop on port `6080`. When
+enabled, RViz2 opens on its own desktop on port `6082`. The included world has a
 ground plane, directional lighting, and physics. Simulation starts **paused** so
 the uncontrolled robot does not fall. Inspect the model, then press Play when
 desired. To start physics immediately or open RViz2 beside Gazebo:
@@ -122,16 +129,20 @@ set `publish_joint_states:=false` when its driver supplies `/joint_states`.
 ### Desktop service management
 
 ```bash
-start_vnc                         # idempotently start Xvfb, Openbox, VNC/noVNC
-cat ~/.ros/log/websockify.log    # noVNC proxy log
-cat ~/.ros/log/Xvfb.log          # virtual display log
+start_vnc                            # idempotently start both noVNC desktops
+cat ~/.ros/log/websockify.log       # Gazebo noVNC proxy log
+cat ~/.ros/log/rviz-websockify.log  # RViz2 noVNC proxy log
+cat ~/.ros/log/Xvfb.log             # Gazebo virtual display log
+cat ~/.ros/log/rviz-Xvfb.log        # RViz2 virtual display log
 ```
 
-Set `NOVNC_PORT`, `VNC_PORT`, or `VNC_RESOLUTION` in
-`.devcontainer/devcontainer.json` if the defaults conflict with other services.
-`DISPLAY=:99` and `LIBGL_ALWAYS_SOFTWARE=1` are already configured. Display
-`:99` intentionally avoids the host's usual `:0` X server when host networking
-shares abstract X11 sockets.
+Set `NOVNC_PORT`, `RVIZ_NOVNC_PORT`, `VNC_PORT`, `RVIZ_VNC_PORT`, or
+`VNC_RESOLUTION` in `.devcontainer/devcontainer.json` if the defaults conflict
+with other services. `DISPLAY=:99`, `RVIZ_DISPLAY=:100`, and
+`LIBGL_ALWAYS_SOFTWARE=1` are already configured. Override the launch argument
+`rviz_display` only when also starting a desktop on that display. Display `:99`
+and `:100` intentionally avoid the host's usual `:0` X server when host
+networking shares abstract X11 sockets.
 
 ## Mini Pupper 4+ model and policy assets
 

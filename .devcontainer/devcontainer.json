@@ -24,17 +24,23 @@
 	],
 	"containerEnv": {
 		"DISPLAY": ":99",
+		"RVIZ_DISPLAY": ":100",
 		"GZ_IP": "127.0.0.1",
 		"LIBGL_ALWAYS_SOFTWARE": "1",
 		"NOVNC_PORT": "6080",
+		"RVIZ_NOVNC_PORT": "6082",
 		"NOVNC_BIND": "127.0.0.1",
 		"VNC_PORT": "5900",
+		"RVIZ_VNC_PORT": "5901",
 		"VNC_RESOLUTION": "1600x900x24",
 		"ROS_DOMAIN_ID": "${localEnv:ROS_DOMAIN_ID:42}",
 		"ROS_AUTOMATIC_DISCOVERY_RANGE": "SUBNET"
 	},
 	"customizations": {
 		"vscode": {
+			"settings": {
+				"remote.autoForwardPorts": false
+			},
 			"extensions": [
 				"DotJoshJohnson.xml",
 				"ms-azuretools.vscode-docker",

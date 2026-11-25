@@ -3,7 +3,11 @@
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription
 from launch.launch_description_sources import PythonLaunchDescriptionSource
-from launch.substitutions import LaunchConfiguration, PathJoinSubstitution
+from launch.substitutions import (
+    EnvironmentVariable,
+    LaunchConfiguration,
+    PathJoinSubstitution,
+)
 from launch_ros.actions import Node
 from launch_ros.substitutions import FindPackageShare
 
@@ -26,6 +30,11 @@ def generate_launch_description():
             DeclareLaunchArgument(
                 "headless", default_value="false", description="Run Gazebo without its GUI."
             ),
+            DeclareLaunchArgument(
+                "rviz_display",
+                default_value=EnvironmentVariable("RVIZ_DISPLAY", default_value=":100"),
+                description="X display for the separate RViz2 noVNC desktop.",
+            ),
             IncludeLaunchDescription(
                 PythonLaunchDescriptionSource(gazebo_launch),
                 launch_arguments={
@@ -33,6 +42,7 @@ def generate_launch_description():
                     "run_immediately": LaunchConfiguration("run_immediately"),
                     "rviz": LaunchConfiguration("rviz"),
                     "headless": LaunchConfiguration("headless"),
+                    "rviz_display": LaunchConfiguration("rviz_display"),
                 }.items(),
             ),
             Node(
