@@ -8,6 +8,9 @@ LOG_FILE=${FOXGLOVE_LOG:-${HOME}/.ros/log/foxglove_bridge.log}
 # ROS setup scripts reference optional variables that are intentionally unset.
 # shellcheck disable=SC1090
 source "/opt/ros/${ROS_DISTRO}/setup.bash"
+if [[ -f "${ROS_WORKSPACE}/install/setup.bash" ]]; then
+    source "${ROS_WORKSPACE}/install/setup.bash"
+fi
 set -u
 
 if pgrep -x foxglove_bridge > /dev/null; then

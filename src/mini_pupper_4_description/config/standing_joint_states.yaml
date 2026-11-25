@@ -1,0 +1,19 @@
+/**:
+  ros__parameters:
+    publish_default_positions: true
+    publish_default_velocities: false
+    publish_default_efforts: false
+    rate: 30
+    zeros:
+      front_right_hip_joint: 0.0
+      front_right_leg_upper_joint: 0.18360514665129954
+      front_right_leg_lower_joint: 0.24023235423225536
+      front_left_hip_joint: 0.0
+      front_left_leg_upper_joint: -0.18360514665129954
+      front_left_leg_lower_joint: -0.24023235423225536
+      back_right_hip_joint: 0.0
+      back_right_leg_upper_joint: 0.18360514665129954
+      back_right_leg_lower_joint: 0.24023235423225536
+      back_left_hip_joint: 0.0
+      back_left_leg_upper_joint: -0.18360514665129954
+      back_left_leg_lower_joint: -0.24023235423225536

@@ -42,7 +42,29 @@ To rebuild after adding packages or changing dependencies:
 
 ```bash
 build_ws
+source ~/ros2_ws/install/setup.bash
 ```
+
+## Visualize Mini Pupper 4+ (SKU2)
+
+The finalized SKU2 URDF and meshes are in `src/mini_pupper_4_description`.
+Finalized walker and get-up policy bundles are preserved in
+`src/mini_pupper_4_policies`; they do not start any motor control.
+
+Start the calibrated standing robot model:
+
+```bash
+source ~/ros2_ws/install/setup.bash
+ros2 launch mini_pupper_4_description visualization.launch.py
+```
+
+This publishes `/robot_description`, `/joint_states`, and `/tf`. In Foxglove,
+add a **3D** panel, choose `base_link` as its reference frame, and select
+`/robot_description` under **Robot description**. The standing pose comes from
+the SKU2 calibration; no simulation or physical robot is required.
+
+To use joint states from a robot driver or controller instead, launch with
+`publish_joint_states:=false`.
 
 ## Browser visualization with Foxglove
 
@@ -65,6 +87,14 @@ start_foxglove                         # start if not already running
 ros2 node list | grep foxglove        # verify the bridge node
 cat ~/.ros/log/foxglove_bridge.log    # inspect startup/connection errors
 pkill -x foxglove_bridge              # stop the bridge
+```
+
+After rebuilding packages while the bridge is running, restart it so newly
+installed mesh packages are visible:
+
+```bash
+pkill -x foxglove_bridge
+start_foxglove
 ```
 
 Set `FOXGLOVE_PORT` in `.devcontainer/devcontainer.json` if port `8765` is

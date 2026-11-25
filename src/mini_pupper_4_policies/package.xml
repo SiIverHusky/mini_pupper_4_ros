@@ -1,0 +1,18 @@
+<?xml version="1.0"?>
+<package format="3">
+  <name>mini_pupper_4_policies</name>
+  <version>0.2.0</version>
+  <description>Finalized SKU2 Mini Pupper 4+ walker and get-up policy bundles.</description>
+  <maintainer email="husnainharis2002@gmail.com">SiIver Husky</maintainer>
+  <license>Apache-2.0</license>
+
+  <buildtool_depend>ament_cmake</buildtool_depend>
+
+  <test_depend>ament_cmake_pytest</test_depend>
+  <test_depend>python3-numpy</test_depend>
+  <test_depend>python3-pytest</test_depend>
+
+  <export>
+    <build_type>ament_cmake</build_type>
+  </export>
+</package>
