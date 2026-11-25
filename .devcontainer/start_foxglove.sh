@@ -6,7 +6,7 @@ FOXGLOVE_PORT=${FOXGLOVE_PORT:-8765}
 LOG_FILE=${FOXGLOVE_LOG:-${HOME}/.ros/log/foxglove_bridge.log}
 
 # ROS setup scripts reference optional variables that are intentionally unset.
-# shellcheck disable=SC1090
+# shellcheck disable=SC1090,SC1091
 source "/opt/ros/${ROS_DISTRO}/setup.bash"
 if [[ -f "${ROS_WORKSPACE}/install/setup.bash" ]]; then
     source "${ROS_WORKSPACE}/install/setup.bash"

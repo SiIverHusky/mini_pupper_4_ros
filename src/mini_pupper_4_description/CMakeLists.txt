@@ -3,8 +3,10 @@ project(mini_pupper_4_description)
 
 find_package(ament_cmake REQUIRED)
 
+ament_environment_hooks("env-hooks/mini_pupper_4_description.dsv.in")
+
 install(
-  DIRECTORY config launch meshes urdf
+  DIRECTORY config launch meshes rviz urdf
   DESTINATION share/${PROJECT_NAME}
 )
 install(

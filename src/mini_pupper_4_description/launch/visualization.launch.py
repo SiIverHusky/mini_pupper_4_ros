@@ -17,6 +17,9 @@ def generate_launch_description():
     joint_state_config = PathJoinSubstitution(
         [package_share, "config", "standing_joint_states.yaml"]
     )
+    rviz_config = PathJoinSubstitution(
+        [package_share, "rviz", "mini_pupper_4.rviz"]
+    )
 
     use_sim_time = LaunchConfiguration("use_sim_time")
     publish_joint_states = LaunchConfiguration("publish_joint_states")
@@ -32,6 +35,11 @@ def generate_launch_description():
                 "publish_joint_states",
                 default_value="true",
                 description="Publish the calibrated standing pose at 30 Hz.",
+            ),
+            DeclareLaunchArgument(
+                "rviz",
+                default_value="false",
+                description="Open the preconfigured RViz2 robot view.",
             ),
             Node(
                 package="robot_state_publisher",
@@ -53,6 +61,14 @@ def generate_launch_description():
                 arguments=[model_path],
                 parameters=[joint_state_config, {"use_sim_time": use_sim_time}],
                 condition=IfCondition(publish_joint_states),
+                output="screen",
+            ),
+            Node(
+                package="rviz2",
+                executable="rviz2",
+                arguments=["-d", rviz_config],
+                parameters=[{"use_sim_time": use_sim_time}],
+                condition=IfCondition(LaunchConfiguration("rviz")),
                 output="screen",
             ),
         ]

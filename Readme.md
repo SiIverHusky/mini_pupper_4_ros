@@ -8,8 +8,9 @@ at upstream commit `d43e5777539b4df1ac4e639692098c7cf9268022`.
 
 ## Included environment
 
-- ROS 2 Jazzy desktop, RViz, colcon, rosdep, and vcstool
-- Foxglove Bridge for browser-based visualization
+- ROS 2 Jazzy desktop, colcon, rosdep, and vcstool
+- Browser desktop with noVNC, Gazebo Harmonic, and preconfigured RViz2
+- Foxglove Bridge for optional lightweight browser visualization
 - Nav2, Slam Toolbox, Cartographer, robot_localization, and joystick support
 - Gazebo Harmonic integration, ros2_control, and Mini Pupper controllers dependencies
 - OpenCV, cv_bridge, Flask, serial, GPIO, audio, and tracking dependencies
@@ -25,8 +26,9 @@ under `src/` when adapting the workshop code.
 - Linux host with Docker running
 - Visual Studio Code with the **Dev Containers** extension
 
-The default configuration uses host networking and needs no X11, `xhost`, or
-GPU configuration.
+The default configuration uses host networking. Gazebo and RViz2 render through
+a virtual X11 display with Mesa software rendering; no host X11, `xhost`, or GPU
+configuration is required.
 
 ## Start
 
@@ -45,7 +47,66 @@ build_ws
 source ~/ros2_ws/install/setup.bash
 ```
 
-## Visualize Mini Pupper 4+ (SKU2)
+## Browser desktop: Gazebo and RViz2
+
+The virtual desktop starts automatically when the container starts. Open:
+
+<http://localhost:6080/vnc.html?autoconnect=true&resize=scale>
+
+The noVNC page listens on host loopback by default. If VS Code is connected to a
+remote Docker host, forward TCP port `6080` or use an SSH tunnel before opening
+the URL. Do not expose this unauthenticated desktop to an untrusted network.
+
+### Gazebo Harmonic
+
+Start Mini Pupper 4+ in Gazebo from a VS Code container terminal:
+
+```bash
+source ~/ros2_ws/install/setup.bash
+ros2 launch mini_pupper_4_gazebo gazebo.launch.py
+```
+
+The Gazebo window appears in the noVNC desktop. The included world has a
+ground plane, directional lighting, and physics. Simulation starts **paused** so
+the uncontrolled robot does not fall. Inspect the model, then press Play when
+desired. To start physics immediately or open RViz2 beside Gazebo:
+
+```bash
+ros2 launch mini_pupper_4_gazebo gazebo.launch.py \
+  run_immediately:=true rviz:=true
+```
+
+This launch publishes `/clock`, `/joint_states`, `/robot_description`, and `/tf`.
+It currently provides visualization and joint-state integration, not stable
+locomotion. The finalized MuJoCo PPO policies still need a Gazebo/ros2_control
+adapter before they can drive this simulation.
+
+### RViz2 with the calibrated standing pose
+
+For ROS visualization without physics, run this instead of the Gazebo launch:
+
+```bash
+source ~/ros2_ws/install/setup.bash
+ros2 launch mini_pupper_4_description visualization.launch.py rviz:=true
+```
+
+The preconfigured RViz2 view uses `base_link`, `/robot_description`, and the
+calibrated standing joint states. This same launch also works with a real robot:
+set `publish_joint_states:=false` when its driver supplies `/joint_states`.
+
+### Desktop service management
+
+```bash
+start_vnc                         # idempotently start Xvfb, Openbox, VNC/noVNC
+cat ~/.ros/log/websockify.log    # noVNC proxy log
+cat ~/.ros/log/Xvfb.log          # virtual display log
+```
+
+Set `NOVNC_PORT`, `VNC_PORT`, or `VNC_RESOLUTION` in
+`.devcontainer/devcontainer.json` if the defaults conflict with other services.
+`DISPLAY=:0` and `LIBGL_ALWAYS_SOFTWARE=1` are already configured.
+
+## Visualize Mini Pupper 4+ in Foxglove
 
 The finalized SKU2 URDF and meshes are in `src/mini_pupper_4_description`.
 Finalized walker and get-up policy bundles are preserved in
@@ -59,9 +120,11 @@ ros2 launch mini_pupper_4_description visualization.launch.py
 ```
 
 This publishes `/robot_description`, `/joint_states`, and `/tf`. In Foxglove,
-add a **3D** panel, choose `base_link` as its reference frame, and select
-`/robot_description` under **Robot description**. The standing pose comes from
-the SKU2 calibration; no simulation or physical robot is required.
+add a **3D** panel, choose `base_link` as its reference frame, and enable the
+`/robot_description` topic's eye icon under **Topics**. The standing pose comes
+from the SKU2 calibration; no simulation or physical robot is required. Hide
+the large joint arrows by setting **Show axis → Off** in the robot topic's
+settings.
 
 To use joint states from a robot driver or controller instead, launch with
 `publish_joint_states:=false`.

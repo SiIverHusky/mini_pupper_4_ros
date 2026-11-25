@@ -12,7 +12,7 @@
 	"remoteUser": "ros_user",
 	"updateRemoteUserUID": true,
 	"postCreateCommand": "/usr/local/bin/build_ws",
-	"postStartCommand": "/usr/local/bin/start_foxglove",
+	"postStartCommand": "/usr/local/bin/start_vnc && /usr/local/bin/start_foxglove",
 	"runArgs": [
 		"--name=mp4_ros2_devcontainer",
 		"--network=host",
@@ -23,7 +23,14 @@
 		"--ipc=host"
 	],
 	"containerEnv": {
+		"DISPLAY": ":0",
 		"FOXGLOVE_PORT": "8765",
+		"GZ_IP": "127.0.0.1",
+		"LIBGL_ALWAYS_SOFTWARE": "1",
+		"NOVNC_PORT": "6080",
+		"NOVNC_BIND": "127.0.0.1",
+		"VNC_PORT": "5900",
+		"VNC_RESOLUTION": "1600x900x24",
 		"ROS_DOMAIN_ID": "${localEnv:ROS_DOMAIN_ID:42}",
 		"ROS_AUTOMATIC_DISCOVERY_RANGE": "SUBNET"
 	},

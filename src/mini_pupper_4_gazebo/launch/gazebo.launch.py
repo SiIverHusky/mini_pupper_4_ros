@@ -1,0 +1,126 @@
+#!/usr/bin/env python3
+
+from launch import LaunchDescription
+from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription
+from launch.conditions import IfCondition
+from launch.launch_description_sources import PythonLaunchDescriptionSource
+from launch.substitutions import (
+    Command,
+    LaunchConfiguration,
+    PathJoinSubstitution,
+    PythonExpression,
+)
+from launch_ros.actions import Node
+from launch_ros.parameter_descriptions import ParameterValue
+from launch_ros.substitutions import FindPackageShare
+
+
+def generate_launch_description():
+    description_share = FindPackageShare("mini_pupper_4_description")
+    gazebo_share = FindPackageShare("mini_pupper_4_gazebo")
+    model_path = PathJoinSubstitution(
+        [gazebo_share, "urdf", "mini_pupper_4_gazebo.urdf.xacro"]
+    )
+    rviz_config = PathJoinSubstitution(
+        [description_share, "rviz", "mini_pupper_4.rviz"]
+    )
+
+    world = LaunchConfiguration("world")
+    world_name = LaunchConfiguration("world_name")
+    run_immediately = LaunchConfiguration("run_immediately")
+    headless = LaunchConfiguration("headless")
+    run_flag = PythonExpression(
+        ["'-r ' if '", run_immediately, "' == 'true' else ''"]
+    )
+    headless_flag = PythonExpression(
+        ["'-s ' if '", headless, "' == 'true' else ''"]
+    )
+
+    return LaunchDescription(
+        [
+            DeclareLaunchArgument(
+                "world",
+                default_value=PathJoinSubstitution(
+                    [gazebo_share, "worlds", "mini_pupper_4.sdf"]
+                ),
+                description="Gazebo world name or absolute SDF path.",
+            ),
+            DeclareLaunchArgument(
+                "run_immediately",
+                default_value="false",
+                description="Start physics immediately; false leaves Gazebo paused.",
+            ),
+            DeclareLaunchArgument(
+                "world_name",
+                default_value="mini_pupper_4",
+                description="Gazebo world name used by the model spawner.",
+            ),
+            DeclareLaunchArgument(
+                "rviz",
+                default_value="false",
+                description="Open the preconfigured RViz2 view beside Gazebo.",
+            ),
+            DeclareLaunchArgument(
+                "headless",
+                default_value="false",
+                description="Run only the Gazebo server, without its GUI.",
+            ),
+            IncludeLaunchDescription(
+                PythonLaunchDescriptionSource(
+                    PathJoinSubstitution(
+                        [FindPackageShare("ros_gz_sim"), "launch", "gz_sim.launch.py"]
+                    )
+                ),
+                launch_arguments={
+                    "gz_args": [run_flag, headless_flag, "-v 3 ", world],
+                    "on_exit_shutdown": "true",
+                }.items(),
+            ),
+            Node(
+                package="ros_gz_bridge",
+                executable="parameter_bridge",
+                arguments=[
+                    "/clock@rosgraph_msgs/msg/Clock[gz.msgs.Clock",
+                    "/joint_states@sensor_msgs/msg/JointState[gz.msgs.Model",
+                ],
+                output="screen",
+            ),
+            Node(
+                package="robot_state_publisher",
+                executable="robot_state_publisher",
+                parameters=[
+                    {
+                        "robot_description": ParameterValue(
+                            Command(["xacro ", model_path]), value_type=str
+                        ),
+                        "publish_frequency": 30.0,
+                        "use_sim_time": True,
+                    }
+                ],
+                output="screen",
+            ),
+            Node(
+                package="ros_gz_sim",
+                executable="create",
+                arguments=[
+                    "-topic",
+                    "robot_description",
+                    "-world",
+                    world_name,
+                    "-name",
+                    "mini_pupper_4_plus",
+                    "-z",
+                    "0.25",
+                ],
+                output="screen",
+            ),
+            Node(
+                package="rviz2",
+                executable="rviz2",
+                arguments=["-d", rviz_config],
+                parameters=[{"use_sim_time": True}],
+                condition=IfCondition(LaunchConfiguration("rviz")),
+                output="screen",
+            ),
+        ]
+    )
