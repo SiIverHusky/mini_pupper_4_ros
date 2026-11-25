@@ -1,0 +1,8 @@
+# Keep Ubuntu 24.04 OpenCV, cv_bridge and tf_transformations compatible.
+numpy<2
+
+# Mini Pupper person tracking and line recognition.
+onnxruntime
+motpy
+filterpy
+simple-pid

@@ -1,0 +1,14 @@
+.pi/
+
+# ROS 2/colcon outputs
+/build/
+/install/
+/log/
+
+# Third-party package imported by .devcontainer/minipupper.repos
+/src/ldlidar_stl_ros/
+
+# Python outputs
+__pycache__/
+*.py[cod]
+.pytest_cache/

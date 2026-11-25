@@ -1,6 +1,7 @@
 ARG ROS_DISTRO=jazzy
 FROM osrf/ros:${ROS_DISTRO}-desktop-full
 
+# hadolint ignore=DL3064
 ARG USERNAME=ros_user
 ARG USER_UID=1000
 ARG USER_GID=$USER_UID
@@ -26,30 +27,54 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     curl git sudo lsb-release locales bash-completion tzdata gosu \
     tmux xterm less bc build-essential htop psmisc neovim pip \
     python3-rosdep python3-vcstool python3-argcomplete python3-colcon-common-extensions \
-    ros-dev-tools --no-install-recommends && \
+    ros-dev-tools \
+    ffmpeg python3-flask python3-libgpiod python3-numpy python3-opencv \
+    python3-pil python3-pydub python3-serial python3-transforms3d \
+    ros-${ROS_DISTRO}-cartographer-ros \
+    ros-${ROS_DISTRO}-cv-bridge \
+    ros-${ROS_DISTRO}-gz-ros2-control \
+    ros-${ROS_DISTRO}-imu-filter-madgwick \
+    ros-${ROS_DISTRO}-imu-tools \
+    ros-${ROS_DISTRO}-joy \
+    ros-${ROS_DISTRO}-nav2-bringup \
+    ros-${ROS_DISTRO}-navigation2 \
+    ros-${ROS_DISTRO}-robot-localization \
+    ros-${ROS_DISTRO}-ros-gz \
+    ros-${ROS_DISTRO}-ros2-control \
+    ros-${ROS_DISTRO}-ros2-controllers \
+    ros-${ROS_DISTRO}-slam-toolbox \
+    ros-${ROS_DISTRO}-tf-transformations && \
     rm -rf /var/lib/apt/lists/*
+
+# Python-only Mini Pupper tracking and recognition dependencies.
+# NumPy 2 is incompatible with Ubuntu 24.04's cv2/cv_bridge binaries.
+COPY requirements.txt /tmp/requirements.txt
+RUN python3 -m pip install --no-cache-dir --break-system-packages -r /tmp/requirements.txt && \
+    rm /tmp/requirements.txt
 
 # Add a user with no password, create home directory and add sudo support
 RUN groupadd --gid ${USER_GID} ${USERNAME} && \
         useradd --gid ${USER_GID} -m ${USERNAME} && \
         echo "${USERNAME}:${USERNAME}" | chpasswd && \
         usermod --shell /bin/bash ${USERNAME} && \
-        usermod -aG sudo ${USERNAME} && \
+        usermod -aG sudo,dialout,video ${USERNAME} && \
         usermod  --uid ${USER_UID} ${USERNAME} && \
         echo "${USERNAME} ALL=(ALL) NOPASSWD:ALL" >> /etc/sudoers.d/${USERNAME} && \
         chmod 0440 /etc/sudoers.d/${USERNAME}
 
+ENV PATH=/home/${USERNAME}/.local/bin:${PATH}
+
 # hadolint ignore=SC2016
-RUN su ${USERNAME} -c "rosdep update"; \
-    echo "export PATH=/home/${USERNAME}/.local/bin:${PATH}" && \
+RUN su ${USERNAME} -c "rosdep update" && \
 	echo "source /usr/share/colcon_cd/function/colcon_cd.sh" >> /home/${USERNAME}/.bashrc && \
     echo "source /opt/ros/${ROS_DISTRO}/setup.bash" >> /home/${USERNAME}/.bashrc && \
-    echo "source ${ROS_WORKSPACE}/install/setup.bash" >> /home/${USERNAME}/.bashrc && \
+    echo "if [ -f ${ROS_WORKSPACE}/install/setup.bash ]; then source ${ROS_WORKSPACE}/install/setup.bash; fi" >> /home/${USERNAME}/.bashrc && \
     echo 'if [ -z "${TMUX}" ] && [ "${TERM_PROGRAM}" != "vscode" ] && [ -z "${SESSION_MANAGER}" ]; then tmux attach -t default || tmux new -s default; fi' >> /home/${USERNAME}/.bashrc && \
     echo "set -g mouse on" >> /home/${USERNAME}/.tmux.conf && \
     mkdir -p ${ROS_WORKSPACE}/src && chown -R ${USERNAME}:${USERNAME} ${ROS_WORKSPACE}
 
 COPY build_ws.sh /usr/local/bin/build_ws
+COPY minipupper.repos /usr/local/share/mp4-workshop/minipupper.repos
 RUN chmod +x /usr/local/bin/build_ws
 
 WORKDIR ${ROS_WORKSPACE}/
