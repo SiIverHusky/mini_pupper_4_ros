@@ -1,49 +1,65 @@
-# Quick guide: robot control and maze navigation
+# Control Mini Pupper 4+ and solve the maze
 
-These commands control the **Mini Pupper 4+ in Gazebo**. The Stanford
-controller in this repository does not drive physical robot motors.
+Follow these steps to drive the robot in Gazebo with a keyboard or ROS 2 topic,
+then navigate the LiDAR maze. Do not use this controller to drive physical
+motors.
 
 ## 1. Open the environment
 
-Open the repository in its devcontainer, then open a VS Code terminal. Every
-new terminal needs the workspace overlay:
+1. Open the repository in VS Code.
+2. Run **Dev Containers: Reopen in Container**.
+3. Select **Mini Pupper 4 - Portable Simulation**.
+4. Wait for the build to finish.
+5. Open a container terminal and source the workspace:
+
+   ```bash
+   source /opt/ros/jazzy/setup.bash
+   source ~/ros2_ws/install/setup.bash
+   ```
+
+If the second `source` command fails, build the workspace:
 
 ```bash
+build_ws
 source ~/ros2_ws/install/setup.bash
 ```
 
-If packages are missing after a source change:
+Open both browser desktops:
 
-```bash
-cd ~/ros2_ws
-colcon build --symlink-install
-source install/setup.bash
-```
-
-Browser desktops:
-
-| Application | URL |
+| Desktop | URL |
 | --- | --- |
-| Gazebo | http://localhost:6080/vnc.html?autoconnect=true&resize=scale |
-| RViz2 | http://localhost:6082/vnc.html?autoconnect=true&resize=scale |
+| Gazebo | <http://localhost:6080/vnc.html?autoconnect=true&resize=scale> |
+| RViz2 | <http://localhost:6082/vnc.html?autoconnect=true&resize=scale> |
 
-For a remote Docker host, forward TCP ports **6080** and **6082** in VS Code.
+If a page does not load, forward its TCP port in VS Code's **Ports** panel.
+Use `6080` for Gazebo and `6082` for RViz2.
 
-## 2. Drive the robot manually
+## 2. Start walking
 
-Stop other Gazebo launches first. Start the standing robot and Stanford trot
-controller:
+Stop other Gazebo launches with **Ctrl-C**. Then start the Stanford controller:
 
 ```bash
+source ~/ros2_ws/install/setup.bash
 ros2 launch mini_pupper_4_control stanford.launch.py rviz:=true
 ```
 
-Gazebo starts unpaused with this launch file. Use the browser links above to
-watch the robot.
+Wait for Gazebo to open and the controllers to activate. In a second sourced
+terminal, check:
 
-### Keyboard control
+```bash
+ros2 control list_controllers
+```
 
-In a second devcontainer terminal:
+Confirm that `joint_state_broadcaster` and `joint_trajectory_controller` are
+`active`.
+
+## 3. Drive the robot
+
+Choose one control method. Do not run both at the same time.
+
+### Option A: keyboard
+
+Open a second container terminal and run:
 
 ```bash
 source ~/ros2_ws/install/setup.bash
@@ -51,19 +67,41 @@ ros2 run teleop_twist_keyboard teleop_twist_keyboard \
   --ros-args -p speed:=0.08 -p turn:=0.5
 ```
 
-Use the keys printed by the program. Lowercase `i` and `,` move forward and
-backward; `j` and `l` rotate. Hold Shift with movement keys for lateral motion.
-Space stops; `q`/`z` adjust speed; Ctrl-C exits.
+Click the terminal to give it keyboard focus. Use the keys printed by the
+program:
 
-### ROS 2 topic control
+| Key | Action |
+| --- | --- |
+| `i` / `,` | Forward / backward |
+| `j` / `l` | Rotate left / right |
+| Shift + movement key | Lateral movement |
+| Space | Stop |
+| `q` / `z` | Adjust maximum speed |
+| Ctrl-C | Exit |
 
-The controller consumes `geometry_msgs/msg/Twist` on `/cmd_vel`.
+Do not type these keys into the noVNC window; the keyboard tool reads its own
+terminal.
+
+### Option B: ROS 2 topic
+
+Open a second sourced terminal. Publish forward motion:
 
 ```bash
-# Forward
 ros2 topic pub -r 10 /cmd_vel geometry_msgs/msg/Twist \
   "{linear: {x: 0.08}, angular: {z: 0.0}}"
+```
 
+Try other motions by changing these fields:
+
+| Field | Positive direction | Negative direction | Limit |
+| --- | --- | --- | --- |
+| `linear.x` | Forward | Backward | ±0.2 m/s |
+| `linear.y` | Left | Right | ±0.2 m/s |
+| `angular.z` | Counter-clockwise | Clockwise | ±2 rad/s |
+
+Examples:
+
+```bash
 # Strafe left
 ros2 topic pub -r 10 /cmd_vel geometry_msgs/msg/Twist \
   "{linear: {x: 0.0, y: 0.05}, angular: {z: 0.0}}"
@@ -71,84 +109,108 @@ ros2 topic pub -r 10 /cmd_vel geometry_msgs/msg/Twist \
 # Rotate counter-clockwise
 ros2 topic pub -r 10 /cmd_vel geometry_msgs/msg/Twist \
   "{linear: {x: 0.0}, angular: {z: 0.5}}"
+
+# Command zero velocity
+ros2 topic pub --once /cmd_vel geometry_msgs/msg/Twist \
+  "{linear: {x: 0.0, y: 0.0}, angular: {z: 0.0}}"
 ```
 
-Run only one command publisher at a time. Press **Ctrl-C** to stop publishing.
-The controller returns to standing after 0.5 seconds without a command.
-Commands are clamped to ±0.2 m/s and ±2 rad/s.
+Press **Ctrl-C** to stop a repeating publisher. Keep publishing at least every
+0.5 seconds for continuous motion. After commands stop, the controller returns
+to its standing pose.
 
-Useful checks:
+## 4. Check motion problems
+
+Run these checks in another sourced terminal:
 
 ```bash
+ros2 topic echo /cmd_vel --once
 ros2 topic echo /joint_states --once
 ros2 control list_controllers
-ros2 topic echo /cmd_vel --once
 ```
 
-## 3. Run the LiDAR maze
+If the robot does not move:
 
-Stop the manual-control launch before starting the maze; both use Gazebo and
-`/cmd_vel`. Start the complete stack:
+1. Confirm Gazebo is running and physics is not paused.
+2. Confirm both controllers are active.
+3. Confirm only one `/cmd_vel` publisher is running.
+4. Confirm the publisher uses `geometry_msgs/msg/Twist`.
+5. Stop duplicate Gazebo or controller launches before retrying.
+
+## 5. Start the LiDAR maze
+
+Stop the walking launch and all manual command publishers. Start the maze:
 
 ```bash
 source ~/ros2_ws/install/setup.bash
 ros2 launch mini_pupper_4_navigation maze.launch.py
 ```
 
-This starts Gazebo, Stanford locomotion, simulated LD06, odometry, SLAM
-Toolbox, Nav2, and RViz2. Wait for Nav2 to finish activating:
+Wait for Gazebo and RViz2 to open. Check Nav2 in another sourced terminal:
 
 ```bash
 ros2 lifecycle get /bt_navigator
-# Expected: active [3]
 ```
 
-### Option A: choose a goal in RViz2
+Continue when the result is `active [3]`.
 
-1. Open the RViz2 desktop on port **6082**.
-2. Keep the fixed frame set to `map`.
+Use the Gazebo tab for the 3D view. Use the RViz2 tab for the map, laser scan,
+costmaps, and planned path.
+
+## 6. Navigate to the exit
+
+Choose one method.
+
+### Option A: set a goal in RViz2
+
+1. Open the RViz2 desktop on port `6082`.
+2. Set **Fixed Frame** to `map` if it is not already selected.
 3. Select **2D Goal Pose** in the toolbar.
-4. Click the destination and drag to set the final heading.
-5. Watch the plan and robot motion. The green exit marker is near
-   `(1.6, -1.6)`; the robot starts near `(-1.6, -1.6)`.
+4. Click the destination on the map.
+5. Drag in the desired final heading and release.
+6. Watch the path and robot motion.
 
-Use the Gazebo desktop on port **6080** for the 3D view and RViz2 for the map,
-laser scan, costmaps, and path.
+The robot starts near `(-1.6, -1.6)`. The green exit marker is near
+`(1.6, -1.6)`.
 
-### Option B: run the complete guided route
+### Option B: run the guided route
 
-After Nav2 becomes active:
+After Nav2 becomes active, run in another sourced terminal:
 
 ```bash
 ros2 run mini_pupper_4_navigation navigate_maze.py
 ```
 
-The runner follows four waypoints around the central wall to the maze exit.
-Ctrl-C or SIGTERM cancels the active Nav2 goal before exiting.
+The route follows four waypoints around the central wall. Press **Ctrl-C** to
+cancel the active goal and exit.
 
-### Inspect or save the map
+## 7. Inspect and save the map
+
+Check sensor and map data:
 
 ```bash
 ros2 topic hz /scan
 ros2 topic echo /odom --once
 ros2 topic echo /map --once --field info
-ros2 run nav2_map_server map_saver_cli -f ~/maze_map
 ```
 
-The map saver writes `~/maze_map.pgm` and `~/maze_map.yaml`.
+Save the map:
 
-## 4. Stop or restart
+```bash
+ros2 run nav2_map_server map_saver_cli -f ~/ros2_ws/src/maze_map
+```
 
-Press **Ctrl-C** in each launch terminal. Stop manual command publishers before
-stopping the controller. Restart the maze launch to reset the demonstration.
+This writes `maze_map.pgm` and `maze_map.yaml` into the mounted `src/`
+directory. Move them into a package or another project directory before
+committing them.
 
-If ROS 2 cannot find a package, source `~/ros2_ws/install/setup.bash` again.
-If Gazebo behaves inconsistently after interrupted experiments, stop old
-Gazebo/ROS 2 launches before starting a fresh one.
+## 8. Stop cleanly
 
-## Physical robot boundary
+1. Stop keyboard or topic command publishers with **Ctrl-C**.
+2. Stop the guided route with **Ctrl-C** if it is running.
+3. Stop each ROS 2 launch with **Ctrl-C**.
+4. Wait for Gazebo and RViz2 processes to exit before starting another stack.
 
-The physical LD06 driver is included, but requires a serial device mapping and
-on-robot validation. See `src/mini_pupper_4_navigation/README.md`. Physical
-navigation additionally needs an external robot base providing odometry/TF,
-accepting `/cmd_vel`, and enforcing motor command timeouts.
+For physical LiDAR or robot networking, follow the
+[navigation package guide](../src/mini_pupper_4_navigation/README.md) and
+[network setup guide](cross_platform_and_robot_lan.md).

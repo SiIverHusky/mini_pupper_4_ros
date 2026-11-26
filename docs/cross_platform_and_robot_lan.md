@@ -1,163 +1,376 @@
-# Cross-platform setup and physical-robot LAN
+# Connect ROS 2 across hosts and to a physical robot
 
-The workshop has three Dev Containers profiles. Use **Dev Containers: Reopen in
-Container** and select the profile for the current task. VS Code shows profiles
-from `.devcontainer/devcontainer.json` and its immediate subdirectories.
+Choose the profile for the task:
 
-| Profile | Host | ROS 2 discovery | noVNC |
+| Task | Host | Profile | ROS discovery |
 | --- | --- | --- | --- |
-| **Portable Simulation** | Linux, Windows, macOS | Container-local | VS Code forwards 6080/6082 |
-| **Linux Robot LAN** | Native Linux Docker | LAN multicast, same domain | Host loopback 6080/6082 |
-| **Docker Desktop Robot LAN (Experimental)** | Windows, macOS | CycloneDDS unicast to robot | Host loopback 6080/6082 |
+| Gazebo simulation only | Any supported host | **Mini Pupper 4 - Portable Simulation** | `LOCALHOST` |
+| Physical robot, native Docker | Linux | **Mini Pupper 4 - Linux Robot LAN** | `SUBNET`, host network |
+| Physical robot, Windows or macOS | Windows or macOS | **Mini Pupper 4 - Docker Desktop Robot LAN (Experimental)** | `SYSTEM_DEFAULT`, static Cyclone DDS peer |
 
-Switching profiles replaces the container named `mp4_ros2_devcontainer`. Your
-mounted `src/` changes remain on the host. Rebuild after switching so lifecycle
-commands and environment variables match the selected profile.
+Use separate hosts for independent ROS 2 deployments. Do not use the physical
+Stanford controller as a hardware driver.
 
-## Portable simulation
+## 1. Prepare Docker and VS Code
 
-Install VS Code, Dev Containers, and Docker Desktop on Windows/macOS, or Docker
-Engine on Linux. Select **Mini Pupper 4 - Portable Simulation**. No X server,
-GPU, host networking, or ROS 2 host installation is required.
+Install:
 
-VS Code forwards `6080` and `6082` to your local browser. If the tabs do not
-open, use the **Ports** panel and forward those two TCP ports manually. Do not
-publish the unauthenticated noVNC services on a public interface.
-`.gitattributes` keeps container shell scripts LF-terminated on Windows
-checkouts.
+- Git;
+- Docker Engine or Docker Desktop;
+- VS Code;
+- Dev Containers extension `ms-vscode-remote.remote-containers`.
 
-Simulation uses `ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST`; simulated nodes do
-not interfere with physical robots on the workshop LAN.
-
-## Physical robot: common requirements
-
-1. Connect the laptop and robot to the same LAN.
-2. Set the same `ROS_DOMAIN_ID` on both. This project defaults to `42`; change it
-   if the robot uses another domain.
-3. Permit ROS 2/DDS UDP traffic through host and robot firewalls.
-4. Keep the robot's ROS 2 base drivers running on the robot. The laptop sends
-   and receives ROS 2 topics; it does not need direct access to the robot UART.
-5. Confirm the robot IP address and basic network connectivity.
-
-Avoid mixed ROS 2 domains, client-isolated Wi-Fi, VPNs, and guest networks.
-Physical-robot motion must be tested in a clear area with the robot initially
-supported so its legs cannot drive it off a table.
-
-## Native Linux hardware mode
-
-Select **Mini Pupper 4 - Linux Robot LAN**. This uses native host networking and
-ROS 2 subnet discovery. Set the domain before opening the container if needed:
+On Linux, enable rootless Docker access or add the user to the `docker` group:
 
 ```bash
-export ROS_DOMAIN_ID=42
+sudo usermod -aG docker "$USER"
 ```
 
-Verify discovery from a sourced container terminal:
+Log out and back in, then check:
 
 ```bash
-source ~/ros2_ws/install/setup.bash
-ros2 daemon stop
-ros2 node list
-ros2 topic list
-ros2 topic echo /joint_states --once
-ros2 topic echo /scan --once
+docker run --rm hello-world
 ```
 
-Use the robot's actual topic names if its base configuration differs.
+Open the repository in VS Code before selecting a profile.
 
-## Windows/macOS hardware mode
+## 2. Use portable simulation
 
-Docker Desktop runs Linux containers inside a VM. Its ordinary bridge network
-uses NAT, so normal ROS 2 multicast discovery is not a reliable hardware path.
-The experimental profile combines Docker Desktop host networking with explicit
-CycloneDDS unicast discovery instead of depending on LAN multicast. For a
-predictable production/workshop setup on Windows/macOS, use the bridged Linux VM
-method below instead.
+1. Run **Dev Containers: Reopen in Container**.
+2. Select **Mini Pupper 4 - Portable Simulation**.
+3. Open a container terminal.
+4. Source and check the workspace:
 
-### 1. Enable Docker Desktop host networking
+   ```bash
+   source /opt/ros/jazzy/setup.bash
+   source ~/ros2_ws/install/setup.bash
+   ros2 pkg list | grep '^mini_pupper_4'
+   ```
 
-Docker Desktop **4.34 or later** is required. Sign in, then open **Settings →
-Resources → Network → Enable host networking**, and apply/restart. Enhanced
-Container Isolation must be disabled. See the
-[Docker host-network documentation](https://docs.docker.com/engine/network/drivers/host/).
+5. Start Gazebo:
 
-### 2. Set robot and workstation connection variables
+   ```bash
+   ros2 launch mini_pupper_4_gazebo gazebo.launch.py
+   ```
 
-Use numeric LAN IPv4 addresses for the robot and the workstation. `MP4_HOST_IP`
-must be the laptop's own address on the robot LAN, not `127.0.0.1`, a Docker
-gateway, or `host.docker.internal`. CycloneDDS advertises it as the return
-address for robot traffic. This is necessary for NAT traversal but cannot create
-missing forwarding/firewall rules, so bidirectional hardware testing remains
-mandatory.
+6. Start walking when Gazebo is ready:
 
-macOS/Linux shell:
+   ```bash
+   ros2 launch mini_pupper_4_control stanford.launch.py rviz:=true
+   ```
+
+Open [Gazebo](http://localhost:6080/vnc.html?autoconnect=true&resize=scale) and
+[RViz2](http://localhost:6082/vnc.html?autoconnect=true&resize=scale).
+Forward ports `6080` and `6082` in VS Code if necessary.
+
+This profile keeps DDS traffic inside the container. Use it to prevent a
+simulation from discovering physical robots.
+
+## 3. Configure ROS networking
+
+All profiles default to `ROS_DISTRO=jazzy` and `ROS_DOMAIN_ID=42`. Discovery
+depends on the profile:
+
+- Portable Simulation uses `ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST`.
+- Linux Robot LAN uses `ROS_AUTOMATIC_DISCOVERY_RANGE=SUBNET`.
+- Docker Desktop Robot LAN uses `SYSTEM_DEFAULT` and generated Cyclone DDS
+  static-peer configuration.
+
+Set a different domain in the host terminal before reopening the folder:
 
 ```bash
-export MP4_ROBOT_IP=192.168.1.100  # replace with the robot address
-export MP4_HOST_IP=192.168.1.50    # replace with this laptop's LAN address
-export ROS_DOMAIN_ID=42
-code .
+export ROS_DOMAIN_ID=7
 ```
 
-Windows PowerShell:
+On Windows PowerShell:
 
 ```powershell
-$env:MP4_ROBOT_IP = "192.168.1.100"  # replace with the robot address
-$env:MP4_HOST_IP = "192.168.1.50"    # replace with this laptop's LAN address
-$env:ROS_DOMAIN_ID = "42"
-code .
+$env:ROS_DOMAIN_ID = "7"
 ```
 
-Then select **Mini Pupper 4 - Docker Desktop Robot LAN (Experimental)**.
-`postStart` writes `~/.ros/mp4-cyclonedds.xml` containing loopback and the robot
-as explicit peers plus the workstation's external return address.
-The container uses `rmw_cyclonedds_cpp`; DDS interoperability allows it to
-communicate with the robot's compatible DDS implementation. The robot needs no
-hostname lookup or multicast route to the laptop for initial discovery.
+Use the same domain on the robot and workstation. Source the workspace after
+opening the container.
 
-### 3. Verify before commanding motion
+### Portable simulation networking
+
+Keep `ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST` for DDS isolation. This prevents
+the simulation from discovering physical robots through DDS.
+
+### Physical robot networking
+
+Connect the robot and workstation to the same LAN. Start with a switched LAN
+rather than a guest Wi-Fi network with client isolation. Use DHCP unless a
+static address plan is required.
+
+Record interface and address details:
 
 ```bash
+ip -brief address
+ip route
+```
+
+Use the Linux profile on native Linux. Use the Desktop profile only with
+Docker Desktop host networking enabled and valid static peer addresses.
+
+## 4. Start a Linux robot container
+
+Use native Linux for direct robot networking and USB device access.
+
+1. Select **Mini Pupper 4 - Linux Robot LAN**.
+2. Connect the robot and workstation to the same LAN.
+3. Check network connectivity:
+
+   ```bash
+   ping -c 4 <robot-ip>
+   printenv ROS_DOMAIN_ID ROS_AUTOMATIC_DISCOVERY_RANGE
+   ```
+
+4. Source the workspace:
+
+   ```bash
+   source /opt/ros/jazzy/setup.bash
+   source ~/ros2_ws/install/setup.bash
+   ```
+
+This profile uses `--network=host` and `--ipc=host`. It does not map serial
+devices automatically. Add an explicit `--device` entry for a directly attached
+LiDAR, as shown in section 8. The container and robot must use the same domain
+and compatible ROS interfaces.
+
+## 5. Start a Windows or macOS robot container
+
+1. Enable Docker Desktop host networking. This profile is experimental and
+   requires that feature.
+2. Identify the robot's reachable IPv4 address and the workstation's reachable
+   LAN IPv4 address.
+3. Set both addresses in the host environment before opening VS Code.
+
+   Windows PowerShell:
+
+   ```powershell
+   $env:MP4_ROBOT_IP = "192.168.1.50"
+   $env:MP4_HOST_IP = "192.168.1.20"
+   ```
+
+   macOS terminal:
+
+   ```bash
+   export MP4_ROBOT_IP=192.168.1.50
+   export MP4_HOST_IP=192.168.1.20
+   ```
+
+   Replace both example addresses with actual values.
+
+4. Start VS Code from that environment so it inherits the variables.
+5. Select **Mini Pupper 4 - Docker Desktop Robot LAN (Experimental)**.
+6. Rebuild after changing either address.
+
+The profile requires both variables. Its startup command validates the IPv4
+addresses and writes `~/.ros/mp4-cyclonedds.xml`. The generated configuration:
+
+- selects Cyclone DDS through `RMW_IMPLEMENTATION=rmw_cyclonedds_cpp`;
+- disables multicast;
+- sets the external address to `MP4_HOST_IP`;
+- adds loopback and `MP4_ROBOT_IP` as peers.
+
+Inspect the active settings inside the container:
+
+```bash
+printenv MP4_ROBOT_IP MP4_HOST_IP RMW_IMPLEMENTATION CYCLONEDDS_URI
+ros2 doctor --report
+```
+
+Open [Gazebo](http://localhost:6080/vnc.html?autoconnect=true&resize=scale)
+and [RViz2](http://localhost:6082/vnc.html?autoconnect=true&resize=scale). If
+Docker Desktop does not expose those host-network ports, forward TCP `6080`
+and `6082` manually in VS Code's **Ports** panel and use its assigned local
+URLs.
+
+Keep ROS 2 nodes that need physical serial devices on the robot or a Linux
+host. Run visualization and higher-level control in the Desktop container,
+then test every physical interface before moving the robot.
+
+## 6. Reopen, rebuild, and switch profiles
+
+To reopen an existing container, run **Dev Containers: Reopen in Container**.
+
+After editing the Dockerfile or switching profiles:
+
+1. Save host-side work and back up needed unmounted container files.
+2. Run **Dev Containers: Rebuild Container**.
+3. Use **Rebuild Container Without Cache** when cached layers must be replaced.
+4. Wait for `build_ws` to complete.
+
+Do not set a fixed Docker `--name`. Dev Containers creates and tracks names
+automatically.
+
+To clean up a legacy fixed-name container, run on the Docker host after
+closing its VS Code window:
+
+```bash
+docker ps -a --filter 'name=^/mp4_ros2_devcontainer$'
+docker stop mp4_ros2_devcontainer  # skip if already stopped
+docker rm mp4_ros2_devcontainer
+```
+
+These commands remove the container and its unmounted files. The host `src/`
+bind mount is not removed.
+
+Stop the previous container before switching profiles. Robot LAN profiles use
+fixed host noVNC ports and cannot share them with another running profile.
+
+## 7. Verify ROS 2 communication
+
+Source both terminals, then run on the container:
+
+```bash
+source /opt/ros/jazzy/setup.bash
 source ~/ros2_ws/install/setup.bash
 ros2 daemon stop
 ros2 node list
 ros2 topic list
-ros2 topic echo /joint_states --once
-ros2 topic echo /scan --once
-ros2 topic info -v /joint_states
-printenv RMW_IMPLEMENTATION MP4_ROBOT_IP MP4_HOST_IP CYCLONEDDS_URI ROS_DOMAIN_ID
 ```
 
-Expected middleware is `rmw_cyclonedds_cpp`. Receiving actual `/joint_states`
-and `/scan` samples is required; seeing node names alone does not prove the
-return data path works. If no remote nodes or samples appear, check the
-robot/laptop IPs and domain, Docker host-network setting, Wi-Fi client
-isolation, and firewalls. Restart the container after changing either IP. Do not
-launch multiple independent robot commanders simultaneously.
+On the robot, use its supplied drivers and matching ROS domain. Then check
+incoming data on the workstation:
 
-**Hardware validation boundary:** Fast DDS ↔ CycloneDDS communication and
-explicit unicast discovery were tested between containers on a Linux bridge.
-That does not validate Docker Desktop's NAT/forwarding path or a physical robot.
-The Desktop profile remains experimental and must pass live robot tests before
-a workshop. Native Linux Robot LAN, either directly or inside a bridged Linux
-VM, is the supported fallback if Docker Desktop cannot route DDS discovery
-replies or user data correctly.
+```bash
+ros2 topic echo /joint_states --once
+ros2 topic echo /scan --once
+```
 
-## Reliable Windows/macOS alternative: bridged Linux VM
+Use the robot's actual topic names if they differ. Do not treat a node list as
+proof that both directions work; receive topic samples before continuing.
 
-Create an Ubuntu 24.04 VM using VirtualBox, VMware, UTM, or another hypervisor.
-Set its virtual NIC to **bridged** on the same LAN as the robot. Install Docker
-Engine inside that VM, clone/open this repository there, and select **Linux
-Robot LAN**. VS Code Remote SSH can be used from the Windows/macOS laptop; ROS 2
-still runs entirely inside the container, with no host ROS 2 installation.
+For a controlled discovery test, run on one host:
 
-This avoids Docker Desktop's DDS address-advertisement/NAT problem. Wi-Fi access
-points and hypervisors can still filter multicast, so run the same live topic
-tests before allowing the robot to move.
+```bash
+ros2 topic pub /workshop_test std_msgs/msg/String "{data: hello}"
+```
 
-## Connecting directly to an LD06 on the laptop
+Run on the other host:
 
-The normal workshop topology runs the LD06 driver on the robot. A directly
-attached USB/UART lidar instead needs OS-specific device passthrough and is not
-part of the LAN profile. See `src/mini_pupper_4_navigation/README.md`; direct
-serial device paths and permissions remain platform-dependent.
+```bash
+ros2 topic echo /workshop_test
+```
+
+Stop the publisher with **Ctrl-C**.
+
+## 8. Connect a physical LD06 LiDAR
+
+Inspect available serial devices on the Linux host:
+
+```bash
+ls -l /dev/ttyUSB* /dev/ttyAMA* 2>/dev/null
+```
+
+Select the LiDAR device explicitly. Common paths are `/dev/ttyUSB0` for a USB
+adapter and `/dev/ttyAMA2` for the robot's serial port. Do not guess from
+another device that happens to be present.
+
+The LD06 runs at **230400 baud**. Inspect the device owner and group:
+
+```bash
+stat -c '%A %U %G %n' /dev/ttyUSB0
+```
+
+For a persistent installation, assign the device to an appropriate group with
+a udev rule and add the user to that group. For a temporary user-only ACL,
+use:
+
+```bash
+sudo setfacl -m u:"$USER":rw /dev/ttyUSB0
+```
+
+The ACL may disappear after reconnecting the device or rebooting. Do not make
+the device writable by every user.
+
+The portable simulation profile does not map serial devices. For a directly
+attached LiDAR in the Linux Robot LAN profile, add this entry to the existing
+`runArgs` array in `.devcontainer/linux-robot/devcontainer.json`:
+
+```json
+"--device=/dev/ttyUSB0:/dev/ttyUSB0"
+```
+
+Keep the existing network and IPC entries, then rebuild the container. Do not
+add a device mapping unless the physical device is attached to that Linux
+host.
+
+Then launch the workshop driver:
+
+```bash
+source /opt/ros/jazzy/setup.bash
+source ~/ros2_ws/install/setup.bash
+ros2 launch mini_pupper_4_navigation lidar.launch.py port:=/dev/ttyUSB0
+```
+
+The launch file sets the baud rate to `230400` and publishes `/scan` in
+`lidar_link`. Inspect its arguments if needed:
+
+```bash
+ros2 launch mini_pupper_4_navigation lidar.launch.py --show-args
+```
+
+Check scan data:
+
+```bash
+ros2 topic echo /scan --once
+```
+
+For simulated LiDAR, use the Gazebo `/scan` topic and do not start a physical
+serial driver in the same workflow.
+
+## 9. Operate noVNC remotely
+
+For a robot LAN profile, tunnel noVNC through SSH from the workstation:
+
+```bash
+ssh -N \
+  -L 6080:127.0.0.1:6080 \
+  -L 6082:127.0.0.1:6082 \
+  user@remote-host
+```
+
+Keep the tunnel open. Then use:
+
+- <http://localhost:6080/vnc.html?autoconnect=true&resize=scale>;
+- <http://localhost:6082/vnc.html?autoconnect=true&resize=scale>.
+
+Alternatively use VS Code's **Ports** panel to forward TCP `6080` and `6082`.
+Use the displayed local addresses if VS Code assigns different local ports.
+
+The desktops have no VNC password. Do not expose their host ports on untrusted
+networks. Run `start_vnc` inside the container if either desktop is missing.
+
+## 10. Prepare for physical motion
+
+Before enabling a motor command:
+
+1. Receive `/joint_states`, `/odom`, and TF from the actual base.
+2. Confirm the base accepts `geometry_msgs/msg/Twist` on the expected
+   `/cmd_vel` topic.
+3. Confirm the motor driver stops when commands expire.
+4. Support the robot, clear the area, and establish a physical stop method.
+5. Run only one motion commander.
+
+A Collision Monitor can limit commands from configured sources. It does not
+stop a driver subscribed directly to raw `/cmd_vel` and is not an emergency
+stop.
+
+## 11. Troubleshoot the connection
+
+| Symptom | Action |
+| --- | --- |
+| Container-name conflict | Remove fixed `--name`; stop and remove only the obsolete project container after backup. |
+| Build stops at ROS packages | Run `rosdep update`, then `build_ws` and inspect package errors. |
+| Package not found | Rebuild, source `~/ros2_ws/install/setup.bash`, and run `ros2 pkg list`. |
+| Remote `localhost` fails | Use VS Code forwarding or an SSH tunnel. |
+| Nodes missing | Check domain, discovery range, LAN, firewall, and interface selection. |
+| `/scan` absent | Check the serial device, permissions, driver arguments, and robot power. |
+| Robot does not move | Check `/cmd_vel`, odometry, TF, motor timeout, and that only one commander is active. |
+| noVNC missing | Run `start_vnc`, check `~/.ros/log/`, and verify ports. |
+| Cannot switch networks | Close the previous VS Code container window before starting another profile. |
+
+For ROS 2 commands and window controls, follow the
+[ROS 2 and noVNC guide](ros2_and_novnc_guide.md).
