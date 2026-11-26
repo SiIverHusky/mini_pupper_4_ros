@@ -4,7 +4,7 @@ project(mini_pupper_4_gazebo)
 find_package(ament_cmake REQUIRED)
 
 install(
-  DIRECTORY config launch urdf worlds
+  DIRECTORY config launch meshes urdf worlds
   DESTINATION share/${PROJECT_NAME}
 )
 install(

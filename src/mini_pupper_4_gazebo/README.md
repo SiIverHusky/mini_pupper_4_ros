@@ -87,7 +87,8 @@ Examples:
 # Start the maze world directly with its installed absolute path
 MAZE_WORLD="$(ros2 pkg prefix --share mini_pupper_4_gazebo)/worlds/maze.sdf"
 ros2 launch mini_pupper_4_gazebo gazebo.launch.py \
-  world:="$MAZE_WORLD" world_name:=mini_pupper_4_maze run_immediately:=true
+  world:="$MAZE_WORLD" world_name:=mini_pupper_4_maze run_immediately:=true \
+  spawn_x:=-0.55 spawn_y:=0.0
 
 # Run a headless simulation
 ros2 launch mini_pupper_4_gazebo gazebo.launch.py \
@@ -101,6 +102,11 @@ ros2 launch mini_pupper_4_gazebo gazebo.launch.py \
 ros2 launch mini_pupper_4_gazebo gazebo.launch.py \
   controllers:=true run_immediately:=true
 ```
+
+The maze world imports `meshes/obstacle_course_c.stl` as matching visual and
+collision geometry. The source STL uses millimetres; the world scales it to
+1.5 m by 0.75 m and centers it at the origin. Its walls, ramps, and raised
+platforms are preserved.
 
 For the complete maze with SLAM and Nav2, use:
 

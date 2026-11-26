@@ -1,6 +1,7 @@
 import os
 from pathlib import Path
 import subprocess
+import struct
 import xml.etree.ElementTree as ET
 
 from ament_index_python.packages import get_package_share_directory
@@ -68,6 +69,39 @@ def test_maze_world_is_valid_sdf():
     world = share / "worlds" / "maze.sdf"
     root = ET.parse(world).getroot()
     assert root.find("world").attrib["name"] == "mini_pupper_4_maze"
-    assert root.find(".//model[@name='maze_exit']") is not None
+    course = root.find(".//model[@name='obstacle_course_c']")
+    assert course is not None
+    assert course.findtext("pose") == "-0.725 0.35 0 0 0 0"
+    meshes = course.findall(".//mesh")
+    assert len(meshes) == 2
+    for mesh in meshes:
+        assert mesh.findtext("uri") == "../meshes/obstacle_course_c.stl"
+        assert mesh.findtext("scale") == "0.001 0.001 0.001"
+    assert (share / "meshes" / "obstacle_course_c.stl").is_file()
+    assert root.find(".//model[@name='maze_exit']/pose").text == "0.55 0 0.085 0 0 0"
     result = subprocess.run(["gz", "sdf", "-p", str(world)], capture_output=True, text=True)
     assert result.returncode == 0, result.stderr
+    result = subprocess.run(
+        ["gz", "sim", "-s", "-r", "--iterations", "1", str(world)],
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_obstacle_course_mesh_dimensions():
+    share = Path(get_package_share_directory(PACKAGE))
+    data = (share / "meshes" / "obstacle_course_c.stl").read_bytes()
+    triangle_count = struct.unpack_from("<I", data, 80)[0]
+    assert triangle_count == 1464
+    assert len(data) == 84 + 50 * triangle_count
+
+    vertices = []
+    for index in range(triangle_count):
+        values = struct.unpack_from("<12fH", data, 84 + 50 * index)
+        vertices.extend(values[offset:offset + 3] for offset in (3, 6, 9))
+    minimum = tuple(min(vertex[axis] for vertex in vertices) for axis in range(3))
+    maximum = tuple(max(vertex[axis] for vertex in vertices) for axis in range(3))
+    assert minimum == pytest.approx((-25.0, -725.0, 0.0))
+    assert maximum == pytest.approx((1475.0, 25.0, 270.0))

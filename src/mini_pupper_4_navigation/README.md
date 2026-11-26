@@ -29,7 +29,7 @@ ros2 launch mini_pupper_4_navigation maze.launch.py
 The launch file starts:
 
 - Gazebo with `mini_pupper_4_gazebo/worlds/maze.sdf`;
-- the Stanford controller at spawn position `(-1.6, -1.6)`;
+- the Stanford controller at spawn position `(-0.55, 0.0)`;
 - simulated LiDAR on `/scan` and ground-truth odometry on `/odom`;
 - SLAM Toolbox and the bounded map publisher;
 - Nav2 with simulation time;
@@ -46,6 +46,10 @@ Select another already running RViz2 display:
 ```bash
 ros2 launch mini_pupper_4_navigation maze.launch.py rviz_display:=:100
 ```
+
+The world uses the supplied `Obstacle Course C.stl` geometry, scaled from
+millimetres to its actual 1.5 m by 0.75 m size. It includes the original ramps
+and raised sections for both visualization and collision.
 
 Check the stack in another sourced terminal:
 
@@ -65,7 +69,7 @@ are `active`.
 2. Set **Fixed Frame** to `map` if necessary.
 3. Wait for the map and robot pose to appear.
 4. Select **2D Goal Pose** in the toolbar.
-5. Click the green exit near `(1.6, -1.6)`.
+5. Click the green exit on the raised right-hand platform near `(0.55, 0.0)`.
 6. Drag to set the final heading and release.
 
 Watch the planned path and robot pose in RViz2. Use Gazebo to inspect the 3D
@@ -80,9 +84,10 @@ source ~/ros2_ws/install/setup.bash
 ros2 run mini_pupper_4_navigation navigate_maze.py
 ```
 
-The action client sends four waypoints around the central wall to the exit.
-Each waypoint has a 150-second timeout. Press **Ctrl-C** to cancel the active
-goal and exit.
+The action client sends a goal to the raised right-hand exit platform. Use
+RViz2 to issue intermediate goals if the mapped ramps need manual guidance.
+The goal has a 150-second timeout. Press **Ctrl-C** to cancel the active goal
+and exit.
 
 ### Check route progress
 

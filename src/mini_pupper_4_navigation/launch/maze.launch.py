@@ -24,8 +24,9 @@ def generate_launch_description():
             launch_arguments={
                 "world": PathJoinSubstitution([gazebo_share, "worlds", "maze.sdf"]),
                 "world_name": "mini_pupper_4_maze",
-                "spawn_x": "-1.6",
-                "spawn_y": "-1.6",
+                "spawn_x": "-0.55",
+                "spawn_y": "0.0",
+                "spawn_yaw": "0.0",
                 "lidar": "true",
                 "odometry": "true",
                 "run_immediately": "true",

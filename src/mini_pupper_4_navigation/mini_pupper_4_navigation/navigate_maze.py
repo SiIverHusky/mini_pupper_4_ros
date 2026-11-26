@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Send four waypoint goals through the Mini Pupper 4+ demonstration maze."""
+"""Navigate to the exit platform in the Mini Pupper 4+ obstacle course."""
 
 import math
 import signal
@@ -14,13 +14,10 @@ from rclpy.signals import SignalHandlerOptions
 from nav2_msgs.action import NavigateToPose
 
 
-# x, y, final yaw. Each leg avoids asking the open-loop gait to follow a
-# complicated diagonal path through space that has not been mapped yet.
+# x, y, final yaw. The target is centered on the raised right-hand platform.
+# Use RViz to add intermediate goals if the mapped ramps need manual guidance.
 WAYPOINTS = [
-    (-1.6, 1.5, math.pi / 2.0),
-    (0.5, 1.5, 0.0),
-    (0.5, -1.6, -math.pi / 2.0),
-    (1.6, -1.6, 0.0),
+    (0.55, 0.0, 0.0),
 ]
 
 

@@ -18,35 +18,35 @@
       <direction>-0.5 0.1 -0.9</direction>
     </light>
     <model name="ground_plane"><static>true</static><link name="link">
-      <collision name="collision"><geometry><plane><normal>0 0 1</normal><size>5 5</size></plane></geometry></collision>
-      <visual name="visual"><geometry><plane><normal>0 0 1</normal><size>5 5</size></plane></geometry>
+      <collision name="collision"><geometry><plane><normal>0 0 1</normal><size>3 3</size></plane></geometry></collision>
+      <visual name="visual"><geometry><plane><normal>0 0 1</normal><size>3 3</size></plane></geometry>
         <material><ambient>0.5 0.5 0.5 1</ambient><diffuse>0.75 0.75 0.75 1</diffuse></material>
       </visual>
     </link></model>
 
-    <!-- A single central wall creates a broad U-shaped route for new Nav2 users. -->
-    <model name="wall_outer_left"><static>true</static><pose>-2.5 0 0.2 0 0 0</pose><link name="link">
-      <collision name="box"><geometry><box><size>0.1 5.1 0.4</size></box></geometry></collision>
-      <visual name="box_visual"><geometry><box><size>0.1 5.1 0.4</size></box></geometry><material><diffuse>0.2 0.35 0.65 1</diffuse></material></visual>
-    </link></model>
-    <model name="wall_outer_right"><static>true</static><pose>2.5 0 0.2 0 0 0</pose><link name="link">
-      <collision name="box"><geometry><box><size>0.1 5.1 0.4</size></box></geometry></collision>
-      <visual name="box_visual"><geometry><box><size>0.1 5.1 0.4</size></box></geometry><material><diffuse>0.2 0.35 0.65 1</diffuse></material></visual>
-    </link></model>
-    <model name="wall_outer_bottom"><static>true</static><pose>0 -2.5 0.2 0 0 0</pose><link name="link">
-      <collision name="box"><geometry><box><size>5.1 0.1 0.4</size></box></geometry></collision>
-      <visual name="box_visual"><geometry><box><size>5.1 0.1 0.4</size></box></geometry><material><diffuse>0.2 0.35 0.65 1</diffuse></material></visual>
-    </link></model>
-    <model name="wall_outer_top"><static>true</static><pose>0 2.5 0.2 0 0 0</pose><link name="link">
-      <collision name="box"><geometry><box><size>5.1 0.1 0.4</size></box></geometry></collision>
-      <visual name="box_visual"><geometry><box><size>5.1 0.1 0.4</size></box></geometry><material><diffuse>0.2 0.35 0.65 1</diffuse></material></visual>
-    </link></model>
-    <model name="wall_staggered_vertical"><static>true</static><pose>-0.8 -0.8 0.2 0 0 0</pose><link name="link">
-      <collision name="box"><geometry><box><size>0.1 3.4 0.4</size></box></geometry></collision>
-      <visual name="box_visual"><geometry><box><size>0.1 3.4 0.4</size></box></geometry><material><diffuse>0.65 0.35 0.15 1</diffuse></material></visual>
-    </link></model>
+    <!-- Source STL is in millimetres. Model pose centers its 1.5 x 0.75 m XY bounds. -->
+    <model name="obstacle_course_c">
+      <static>true</static>
+      <pose>-0.725 0.35 0 0 0 0</pose>
+      <link name="course">
+        <collision name="collision">
+          <geometry><mesh>
+            <uri>../meshes/obstacle_course_c.stl</uri>
+            <scale>0.001 0.001 0.001</scale>
+          </mesh></geometry>
+        </collision>
+        <visual name="visual">
+          <geometry><mesh>
+            <uri>../meshes/obstacle_course_c.stl</uri>
+            <scale>0.001 0.001 0.001</scale>
+          </mesh></geometry>
+          <material><ambient>0.35 0.25 0.05 1</ambient><diffuse>0.8 0.65 0.15 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
 
-    <model name="maze_exit"><static>true</static><pose>1.6 -1.6 0.005 0 0 0</pose><link name="link">
+    <!-- Exit marker sits on the raised right-hand platform. -->
+    <model name="maze_exit"><static>true</static><pose>0.55 0 0.085 0 0 0</pose><link name="link">
       <visual name="visual"><geometry><cylinder><radius>0.22</radius><length>0.01</length></cylinder></geometry>
         <material><ambient>0.1 0.8 0.1 1</ambient><diffuse>0.1 0.8 0.1 1</diffuse></material>
       </visual>
