@@ -91,8 +91,10 @@ ros2 topic list | grep '^/tf'
 ## Package contents
 
 - `urdf/sku_2_urdf_fixed.urdf`: robot links, joints, and mesh references.
-- `meshes/`: STL geometry referenced through
-  `package://mini_pupper_4_description/meshes/`.
+- `meshes/`: original collision STL geometry plus 36 colored visual parts in
+  `meshes/parts/`, referenced through
+  `package://mini_pupper_4_description/meshes/`. The yellow, dark, and gray
+  material palette matches the SKU2 model in `mpx-sandbox`.
 - `config/standing_joint_states.yaml`: standing joint positions and 30 Hz
   publisher settings.
 - `launch/visualization.launch.py`: model, joint-state, and RViz2 launch.
