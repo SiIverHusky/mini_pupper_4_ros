@@ -13,8 +13,8 @@
 	"updateRemoteUserUID": true,
 	"postCreateCommand": "/usr/local/bin/build_ws",
 	"postStartCommand": "/usr/local/bin/configure_dds && /usr/local/bin/start_vnc",
+	// Let Dev Containers generate names; a fixed --name can block rebuilds.
 	"runArgs": [
-		"--name=mp4_ros2_devcontainer",
 		"--cap-add=SYS_PTRACE",
 		"--security-opt=seccomp:unconfined",
 		"--security-opt=apparmor:unconfined",
