@@ -23,6 +23,10 @@ def generate_launch_description():
         ),
         DeclareLaunchArgument("port", default_value="/dev/ttyAMA2"),
         DeclareLaunchArgument("use_sim_time", default_value="false"),
+        DeclareLaunchArgument(
+            "slam_params_file", default_value=PathJoinSubstitution([share, "config", "slam_toolbox.yaml"]),
+            description="slam_toolbox parameters (default: this package's slam_toolbox.yaml).",
+        ),
         DeclareLaunchArgument("rviz", default_value="false"),
         DeclareLaunchArgument(
             "rviz_display", default_value=EnvironmentVariable("RVIZ_DISPLAY", default_value=":100")
@@ -43,7 +47,7 @@ def generate_launch_description():
             name="slam_toolbox",
             output="screen",
             parameters=[
-                PathJoinSubstitution([share, "config", "slam_toolbox.yaml"]),
+                LaunchConfiguration("slam_params_file"),
                 {"use_sim_time": ParameterValue(use_sim_time, value_type=bool)},
             ],
         ),
