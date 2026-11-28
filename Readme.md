@@ -83,6 +83,10 @@ robot model and transforms. Press **Ctrl-C** in the launch terminal to stop.
 To make the robot walk, stop that launch and follow the
 [control quickstart](docs/quickstart_control_and_maze.md).
 
+To run the maze in MuJoCo instead, with the RL walker or the Stanford gait,
+SLAM Toolbox and Nav2, see
+[`mini_pupper_4_mujoco`](src/mini_pupper_4_mujoco/README.md).
+
 ## 5. Build after editing source
 
 For normal source edits:

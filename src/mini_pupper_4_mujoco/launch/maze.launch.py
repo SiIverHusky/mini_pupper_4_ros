@@ -1,0 +1,65 @@
+# SPDX-License-Identifier: Apache-2.0
+"""The maze in MuJoCo with the RL walker or the Stanford gait and, optionally, SLAM Toolbox and Nav2.
+
+    ros2 launch mini_pupper_4_mujoco maze.launch.py locomotion:=rl nav:=true
+    ros2 launch mini_pupper_4_mujoco maze.launch.py locomotion:=stanford nav:=true
+"""
+from launch import LaunchDescription
+from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription
+from launch.conditions import IfCondition, LaunchConfigurationEquals
+from launch.launch_description_sources import PythonLaunchDescriptionSource
+from launch.substitutions import Command, LaunchConfiguration, PathJoinSubstitution, PythonExpression
+from launch_ros.actions import Node
+from launch_ros.parameter_descriptions import ParameterValue
+from launch_ros.substitutions import FindPackageShare
+
+
+def generate_launch_description():
+    lc = LaunchConfiguration
+    share = FindPackageShare("mini_pupper_4_mujoco")
+    description = ParameterValue(Command(["xacro ", PathJoinSubstitution([share, "urdf", "mini_pupper_4.urdf.xacro"])]),
+                                 value_type=str)
+    # The Nav2 parameters follow the locomotion unless nav_params is given.
+    default_nav_params = PathJoinSubstitution([share, "config", PythonExpression(
+        ["'nav2_stanford.yaml' if '", lc("locomotion"), "' == 'stanford' else 'nav2_rl_walker.yaml'"])])
+    return LaunchDescription([
+        DeclareLaunchArgument("locomotion", default_value="rl", description="rl (the RL walker) or stanford"),
+        DeclareLaunchArgument("spawn", default_value="left_top",
+                              description="start pose: left_top, left_bottom, left_bottom_north, maze_launch, or "
+                                          "wall_nose, wall_side, wall_mid, wall_lower (touching a wall); "
+                                          "see STARTS in course.py"),
+        DeclareLaunchArgument("odom", default_value="ground_truth",
+                              description="ground_truth: odom -> base_link is the simulator's true pose. Fused "
+                                          "odometry is not implemented yet; any other value publishes no "
+                                          "odom -> base_link transform"),
+        DeclareLaunchArgument("nav", default_value="false", description="start SLAM Toolbox and Nav2"),
+        DeclareLaunchArgument("nav_params", default_value=default_nav_params,
+                              description="Nav2 parameters file (default: config/nav2_rl_walker.yaml for rl, "
+                                          "config/nav2_stanford.yaml for stanford)"),
+        DeclareLaunchArgument("rviz", default_value="false", description="start RViz2 (with nav:=true)"),
+        DeclareLaunchArgument("real_time_factor", default_value="1.0",
+                              description="target ratio of simulated to wall-clock time"),
+        DeclareLaunchArgument("record", default_value="",
+                              description="save the robot's state to this .npz path, for render_run"),
+        DeclareLaunchArgument("lidar_min", default_value="0.02",
+                              description="minimum range of the simulated lidar (m); the LD06 driver publishes from 0.02"),
+        Node(package="mini_pupper_4_mujoco", executable="bridge", output="screen",
+             parameters=[{"spawn": lc("spawn"), "real_time_factor": ParameterValue(lc("real_time_factor"), value_type=float),
+                          "record": lc("record"),
+                          "lidar_range_min": ParameterValue(lc("lidar_min"), value_type=float),
+                          "ground_truth_tf": ParameterValue(PythonExpression(["'", lc("odom"), "' == 'ground_truth'"]), value_type=bool)}]),
+        Node(package="mini_pupper_4_mujoco", executable="scan_tilt_filter", output="screen",
+             parameters=[{"use_sim_time": True}]),
+        Node(package="robot_state_publisher", executable="robot_state_publisher", output="screen",
+             parameters=[{"robot_description": description, "use_sim_time": True}]),
+        Node(package="mini_pupper_4_rl_walker", executable="walker", output="screen",
+             parameters=[{"use_sim_time": True}], condition=LaunchConfigurationEquals("locomotion", "rl")),
+        Node(package="mini_pupper_4_control", executable="stanford_locomotion", output="screen",
+             parameters=[{"use_sim_time": True}], condition=LaunchConfigurationEquals("locomotion", "stanford")),
+        IncludeLaunchDescription(
+            PythonLaunchDescriptionSource(PathJoinSubstitution(
+                [FindPackageShare("mini_pupper_4_navigation"), "launch", "navigation.launch.py"])),
+            launch_arguments={"start_lidar": "false", "use_sim_time": "true", "rviz": lc("rviz"),
+                              "params_file": lc("nav_params")}.items(),
+            condition=IfCondition(lc("nav"))),
+    ])

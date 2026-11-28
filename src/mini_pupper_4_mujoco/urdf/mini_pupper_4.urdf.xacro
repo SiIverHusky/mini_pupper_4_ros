@@ -1,0 +1,28 @@
+<?xml version="1.0"?>
+<!-- The SKU2 description from mini_pupper_4_description, unchanged, plus the frames this package needs:
+     lidar_link: the LD06's centre as in mini_pupper_4_sim's SKU2 model, 0.0434 m ahead of base_link and 0.045 m up,
+     yawed -90 degrees (mini_pupper_4_gazebo and mini_pupper_4_navigation mount it at -0.0612 0.0005 0.0685);
+     imu_link: the MuJoCo model's IMU site, at the base origin with the base's axes. -->
+<robot name="mini_pupper_4" xmlns:xacro="http://www.ros.org/wiki/xacro">
+  <xacro:arg name="lidar_xyz" default="0.0434 0.0 0.045"/>
+  <xacro:arg name="lidar_yaw" default="-1.5708"/>
+  <xacro:include filename="$(find mini_pupper_4_description)/urdf/sku_2_urdf_fixed.urdf"/>
+  <link name="lidar_link">
+    <visual>
+      <origin xyz="0 0 -0.0105" rpy="0 0 0"/>
+      <geometry><cylinder radius="0.019" length="0.021"/></geometry>
+      <material name="mp4_lidar"><color rgba="0.15 0.15 0.15 1"/></material>
+    </visual>
+  </link>
+  <joint name="lidar_joint" type="fixed">
+    <parent link="base_link"/>
+    <child link="lidar_link"/>
+    <origin xyz="$(arg lidar_xyz)" rpy="0 0 $(arg lidar_yaw)"/>
+  </joint>
+  <link name="imu_link"/>
+  <joint name="imu_joint" type="fixed">
+    <parent link="base_link"/>
+    <child link="imu_link"/>
+    <origin xyz="0 0 0" rpy="0 0 0"/>
+  </joint>
+</robot>

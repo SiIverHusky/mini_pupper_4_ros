@@ -1,0 +1,216 @@
+# SPDX-License-Identifier: Apache-2.0
+"""ROS 2 node: Mini Pupper 4 SKU2 in the maze, simulated in MuJoCo, with the topics of the real robot's drivers.
+
+Publishes
+  /clock                    rosgraph_msgs/Clock          every 5 ms of simulated time
+  /joint_states             sensor_msgs/JointState       200 Hz (the servo board's 5 ms state rate)
+  /imu/data                 sensor_msgs/Imu              100 Hz, frame imu_link (orientation, gyro, accelerometer)
+  /scan_raw                 sensor_msgs/LaserScan        10 Hz, frame lidar_link, 450 beams, 0.02-8 m (an LD06)
+  /ground_truth/odom        nav_msgs/Odometry            50 Hz, the simulator's true pose of base_link
+  tf odom -> base_link      the true pose, only with ground_truth_tf:=true
+Subscribes
+  /joint_trajectory_controller/joint_trajectory  trajectory_msgs/JointTrajectory: joint targets (the first point
+                            is applied), the topic the Stanford controller publishes to
+  /mujoco/reset             std_msgs/Empty: put the robot back at the spawn pose
+"""
+import math
+import threading
+import time
+
+import numpy as np
+import rclpy
+from builtin_interfaces.msg import Time
+from geometry_msgs.msg import TransformStamped
+from nav_msgs.msg import Odometry
+from rclpy.node import Node
+from rosgraph_msgs.msg import Clock
+from sensor_msgs.msg import Imu, JointState, LaserScan
+from std_msgs.msg import Empty
+from tf2_ros import TransformBroadcaster
+from trajectory_msgs.msg import JointTrajectory
+
+from .sim import JOINT_NAMES, Sim
+from . import course
+
+
+def stamp(t: float) -> Time:
+    ns = int(round(t * 1e9))           # round to whole nanoseconds first, so the nanosecond field never reaches 1e9
+    return Time(sec=ns // 1_000_000_000, nanosec=ns % 1_000_000_000)
+
+
+class Bridge(Node):
+    def __init__(self):
+        super().__init__("mujoco_bridge")
+        p = self.declare_parameters("", [
+            ("course", True), ("steps", True), ("spawn", "left_bottom"), ("spawn_x", float("nan")),
+            ("spawn_y", float("nan")), ("spawn_yaw", 0.0), ("delay_ms", 13), ("real_time_factor", 1.0),
+            ("ground_truth_tf", False), ("lidar_xyz", [0.0434, 0.0, 0.045]), ("lidar_yaw", -math.pi / 2),
+            ("seed", 0), ("record", ""),
+            ("lidar_range_min", 0.02)])   # m; the LD06 driver publishes ranges from 0.02 m
+        g = {x.name: x.value for x in p}
+        self.sim = Sim(with_course=g["course"], steps=g["steps"], delay_ms=int(g["delay_ms"]),
+                       lidar_xyz=g["lidar_xyz"], lidar_yaw=g["lidar_yaw"], seed=int(g["seed"]),
+                       lidar_range=(float(g["lidar_range_min"]), 8.0))
+        sx, sy, syaw = course.STARTS.get(g["spawn"], course.STARTS["left_bottom"])
+        if not math.isnan(g["spawn_x"]):
+            sx, sy, syaw = g["spawn_x"], g["spawn_y"], g["spawn_yaw"]
+        self.spawn = (sx, sy, syaw)
+        self.rtf = float(g["real_time_factor"])
+        self.gt_tf = bool(g["ground_truth_tf"])
+        self.lock = threading.Lock()
+        self.pending_targets = None
+        self.pending_reset = False
+        self.sim.reset(*self.spawn)
+        # Recording for videos: the full state at about 30 Hz of simulated time, saved to an .npz (see render_run).
+        self.record = g["record"]
+        self.rec_t, self.rec_q = [], []
+
+        self.pub_clock = self.create_publisher(Clock, "/clock", 10)
+        self.pub_js = self.create_publisher(JointState, "joint_states", 10)
+        self.pub_imu = self.create_publisher(Imu, "imu/data", 10)
+        self.pub_scan = self.create_publisher(LaserScan, "scan_raw", 10)   # reliable: works with reliable and best-effort readers
+        self.pub_gt = self.create_publisher(Odometry, "ground_truth/odom", 10)
+        self.tf = TransformBroadcaster(self)
+        self.create_subscription(JointTrajectory, "/joint_trajectory_controller/joint_trajectory", self.on_traj, 10)
+        self.create_subscription(Empty, "/mujoco/reset", self.on_reset, 10)
+        self.index = {n: i for i, n in enumerate(JOINT_NAMES)}
+        self.wall_rtf = 0.0
+        self.thread = threading.Thread(target=self.loop, daemon=True)
+        self.thread.start()
+        self.get_logger().info(f"MuJoCo maze ready: spawn {self.spawn}, delay {g['delay_ms']} ms, "
+                               f"real-time factor target {self.rtf}, ground-truth tf {self.gt_tf}")
+
+    # ------------------------------------------------------------------ inputs
+    def on_traj(self, msg: JointTrajectory):
+        if not msg.points:
+            return
+        q, _ = self.sim.joints()
+        q = q.copy()
+        for name, pos in zip(msg.joint_names, msg.points[0].positions):
+            i = self.index.get(name)
+            if i is not None:
+                q[i] = pos
+        with self.lock:
+            self.pending_targets = q
+
+    def on_reset(self, _msg):
+        with self.lock:
+            self.pending_reset = True
+
+    # ------------------------------------------------------------------ simulation loop
+    def loop(self):
+        sim = self.sim
+        wall0, sim0, last_report = time.monotonic(), sim.t, time.monotonic()
+        k = 0
+        while rclpy.ok():
+            with self.lock:
+                tgt, self.pending_targets = self.pending_targets, None
+                rst, self.pending_reset = self.pending_reset, False
+            if rst:
+                sim.reset(*self.spawn)
+                wall0, sim0 = time.monotonic(), sim.t
+            if tgt is not None:
+                sim.set_joint_targets(tgt)
+            sim.step(5)                                     # 5 ms of physics per round
+            k += 1
+            t = sim.t
+            self.publish_clock(t)
+            self.publish_joints(t)
+            if k % 2 == 0:
+                self.publish_imu(t)
+            if k % 4 == 0:
+                self.publish_truth(t)
+            if k % 20 == 0:
+                self.publish_scan(t)
+            if self.record and k % 7 == 0:                  # every 35 ms: about 30 frames a second
+                self.rec_t.append(t)
+                self.rec_q.append(sim.d.qpos.copy())
+                if len(self.rec_t) % 150 == 0:
+                    self.save_record()
+            # Keep pace with the wall clock times the real-time factor; if the machine is slower, run as fast as it can.
+            ahead = (t - sim0) / self.rtf - (time.monotonic() - wall0)
+            if ahead > 0:
+                time.sleep(ahead)
+            now = time.monotonic()
+            if now - last_report > 10.0:
+                self.wall_rtf = (t - sim0) / max(1e-9, now - wall0)
+                self.get_logger().info(f"sim {t:7.1f} s, real-time factor {self.wall_rtf:.2f}"
+                                       + (", FALLEN" if sim.fallen() else ""))
+                last_report = now
+
+    def save_record(self):
+        if self.record and self.rec_t:
+            np.savez(self.record, t=np.array(self.rec_t), qpos=np.array(self.rec_q), spawn=np.array(self.spawn))
+
+    # ------------------------------------------------------------------ outputs
+    def publish_clock(self, t):
+        self.pub_clock.publish(Clock(clock=stamp(t)))
+
+    def publish_joints(self, t):
+        q, v = self.sim.joints()
+        m = JointState()
+        m.header.stamp = stamp(t)
+        m.name = JOINT_NAMES
+        m.position = q.tolist()
+        m.velocity = v.tolist()
+        self.pub_js.publish(m)
+
+    def publish_imu(self, t):
+        quat, gyro, acc = self.sim.imu()
+        m = Imu()
+        m.header.stamp, m.header.frame_id = stamp(t), "imu_link"
+        m.orientation.w, m.orientation.x, m.orientation.y, m.orientation.z = (float(v) for v in quat)
+        m.angular_velocity.x, m.angular_velocity.y, m.angular_velocity.z = (float(v) for v in gyro)
+        m.linear_acceleration.x, m.linear_acceleration.y, m.linear_acceleration.z = (float(v) for v in acc)
+        self.pub_imu.publish(m)
+
+    def publish_scan(self, t):
+        r = self.sim.scan()
+        m = LaserScan()
+        m.header.stamp, m.header.frame_id = stamp(t), "lidar_link"
+        n = len(r)
+        m.angle_min, m.angle_increment = 0.0, 2 * math.pi / n
+        m.angle_max = m.angle_min + (n - 1) * m.angle_increment
+        m.scan_time, m.time_increment = 0.1, 0.1 / n
+        m.range_min, m.range_max = float(self.sim.range[0]), float(self.sim.range[1])
+        m.ranges = [float(x) for x in r]
+        self.pub_scan.publish(m)
+
+    def publish_truth(self, t):
+        pos, quat = self.sim.base_pose()
+        lin, ang = self.sim.base_velocity()
+        m = Odometry()
+        m.header.stamp, m.header.frame_id, m.child_frame_id = stamp(t), "odom", "base_link"
+        m.pose.pose.position.x, m.pose.pose.position.y, m.pose.pose.position.z = (float(v) for v in pos)
+        m.pose.pose.orientation.w, m.pose.pose.orientation.x, m.pose.pose.orientation.y, m.pose.pose.orientation.z = (
+            float(v) for v in quat)
+        R = self.sim.d.xmat[self.sim.base].reshape(3, 3)
+        lb, ab = R.T @ lin, R.T @ ang                       # twist in the body frame, as nav_msgs expects
+        m.twist.twist.linear.x, m.twist.twist.linear.y, m.twist.twist.linear.z = (float(v) for v in lb)
+        m.twist.twist.angular.x, m.twist.twist.angular.y, m.twist.twist.angular.z = (float(v) for v in ab)
+        self.pub_gt.publish(m)
+        if self.gt_tf:
+            tr = TransformStamped()
+            tr.header = m.header
+            tr.child_frame_id = "base_link"
+            tr.transform.translation.x, tr.transform.translation.y, tr.transform.translation.z = (float(v) for v in pos)
+            tr.transform.rotation = m.pose.pose.orientation
+            self.tf.sendTransform(tr)
+
+
+def main():
+    rclpy.init()
+    node = Bridge()
+    try:
+        rclpy.spin(node)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        node.save_record()
+        node.destroy_node()
+        if rclpy.ok():
+            rclpy.shutdown()
+
+
+if __name__ == "__main__":
+    main()
