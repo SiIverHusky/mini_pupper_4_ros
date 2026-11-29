@@ -99,6 +99,9 @@ ros2 launch mini_pupper_4_mujoco maze.launch.py --show-args
 | `real_time_factor` | `1.0` | Target ratio of simulated to wall-clock time. |
 | `record` | empty | Save the robot's state to this `.npz` path for a video. |
 | `lidar_min` | `0.02` | Minimum range of the simulated LiDAR in metres. |
+| `imu_attitude` | `simulator` | IMU orientation: `simulator` (the true one) or `filter` (what the robot can estimate; see below). |
+| `gyro_bias` | `[0.0, 0.0, 0.0]` | With `imu_attitude:=filter`: a constant bias added to the gyro, rad/s. |
+| `gyro_noise` | `0.0` | With `imu_attitude:=filter`: white noise added to the gyro, rad/s (one sigma). |
 
 `nav_params` defaults to `config/nav2_rl_walker.yaml` for `rl` and to
 `config/nav2_stanford.yaml` for `stanford`.
@@ -107,6 +110,12 @@ ros2 launch mini_pupper_4_mujoco maze.launch.py --show-args
 pose. Fused odometry from joint states and the IMU is not implemented yet. Any
 other value publishes no `odom -> base_link` transform, so SLAM and Nav2 have
 no robot pose.
+
+`imu_attitude:=filter` publishes the orientation the robot can estimate itself
+instead of the simulator's true one: roll and pitch from the complementary
+filter of the robot's runner in `mini_pupper_4_rl` (`GravityFilter`), yaw
+integrated from the gyro, so it drifts as on the robot. Add `gyro_bias` and
+`gyro_noise` to make the gyro more like a real one.
 
 Start poses (`spawn`), all facing `+x` unless noted:
 
@@ -124,7 +133,7 @@ Start poses (`spawn`), all facing `+x` unless noted:
 | --- | --- | --- | --- |
 | `/clock` | `rosgraph_msgs/Clock` | published | Simulated time, every 5 ms. All nodes use simulation time. |
 | `/joint_states` | `sensor_msgs/JointState` | published | 200 Hz, 12 joints, URDF names. |
-| `/imu/data` | `sensor_msgs/Imu` | published | 100 Hz, frame `imu_link`: orientation, gyro, accelerometer. |
+| `/imu/data` | `sensor_msgs/Imu` | published | 100 Hz, frame `imu_link`: orientation (see `imu_attitude`), gyro, accelerometer. |
 | `/scan_raw` | `sensor_msgs/LaserScan` | published | 10 Hz, frame `lidar_link`, 450 beams, `lidar_min` to 8 m. |
 | `/scan` | `sensor_msgs/LaserScan` | published | `/scan_raw` levelled with the IMU by `scan_tilt_filter`. |
 | `/ground_truth/odom` | `nav_msgs/Odometry` | published | 50 Hz, the simulator's true pose of `base_link`. |

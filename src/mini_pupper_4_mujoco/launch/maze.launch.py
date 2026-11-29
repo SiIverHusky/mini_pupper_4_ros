@@ -35,6 +35,13 @@ def generate_launch_description():
                               description="ground_truth: odom -> base_link is the simulator's true pose. Fused "
                                           "odometry is not implemented yet; any other value publishes no "
                                           "odom -> base_link transform"),
+        DeclareLaunchArgument("imu_attitude", default_value="simulator",
+                              description="simulator: the IMU's true orientation; filter: the orientation the robot "
+                                          "can estimate (complementary filter for roll and pitch, gyro yaw)"),
+        DeclareLaunchArgument("gyro_bias", default_value="[0.0, 0.0, 0.0]",
+                              description="with imu_attitude:=filter, a constant gyro bias in rad/s (x, y, z)"),
+        DeclareLaunchArgument("gyro_noise", default_value="0.0",
+                              description="with imu_attitude:=filter, gyro white noise in rad/s (one sigma)"),
         DeclareLaunchArgument("nav", default_value="false", description="start SLAM Toolbox and Nav2"),
         DeclareLaunchArgument("nav_params", default_value=default_nav_params,
                               description="Nav2 parameters file (default: config/nav2_rl_walker.yaml for rl, "
@@ -50,6 +57,8 @@ def generate_launch_description():
              parameters=[{"spawn": lc("spawn"), "real_time_factor": ParameterValue(lc("real_time_factor"), value_type=float),
                           "record": lc("record"), "spawn_pose": lc("spawn_pose"),
                           "lidar_range_min": ParameterValue(lc("lidar_min"), value_type=float),
+                          "imu_attitude": lc("imu_attitude"), "gyro_bias": lc("gyro_bias"),
+                          "gyro_noise": ParameterValue(lc("gyro_noise"), value_type=float),
                           "ground_truth_tf": ParameterValue(PythonExpression(["'", lc("odom"), "' == 'ground_truth'"]), value_type=bool)}]),
         Node(package="mini_pupper_4_mujoco", executable="scan_tilt_filter", output="screen",
              parameters=[{"use_sim_time": True}]),

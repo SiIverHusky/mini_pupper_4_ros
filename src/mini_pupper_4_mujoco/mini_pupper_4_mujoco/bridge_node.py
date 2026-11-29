@@ -18,6 +18,11 @@ Subscribes
                             frame (x forward, y left); z is ignored
 Parameters
   spawn_pose                "" (standing) or a fallen pose to start in, for testing the get-up
+  imu_attitude              "simulator": the IMU's true orientation; "filter": the orientation the robot can estimate,
+                            roll and pitch from the robot runner's complementary filter (``GravityFilter`` from mp4_rl)
+                            and yaw integrated from the gyro
+  gyro_bias, gyro_noise     with imu_attitude "filter": a constant bias (rad/s, x y z) and white noise (rad/s, one
+                            sigma) added to the published gyro, as a real IMU has
 """
 import math
 import threading
@@ -52,7 +57,8 @@ class Bridge(Node):
             ("spawn_y", float("nan")), ("spawn_yaw", 0.0), ("delay_ms", 13), ("real_time_factor", 1.0),
             ("ground_truth_tf", False), ("lidar_xyz", [0.0434, 0.0, 0.045]), ("lidar_yaw", -math.pi / 2),
             ("seed", 0), ("record", ""), ("spawn_pose", ""),
-            ("lidar_range_min", 0.02)])   # m; the LD06 driver publishes ranges from 0.02 m
+            ("lidar_range_min", 0.02),    # m; the LD06 driver publishes ranges from 0.02 m
+            ("imu_attitude", "simulator"), ("gyro_bias", [0.0, 0.0, 0.0]), ("gyro_noise", 0.0)])
         g = {x.name: x.value for x in p}
         self.sim = Sim(with_course=g["course"], steps=g["steps"], delay_ms=int(g["delay_ms"]),
                        lidar_xyz=g["lidar_xyz"], lidar_yaw=g["lidar_yaw"], seed=int(g["seed"]),
@@ -63,6 +69,15 @@ class Bridge(Node):
         self.spawn = (sx, sy, syaw)
         self.rtf = float(g["real_time_factor"])
         self.gt_tf = bool(g["ground_truth_tf"])
+        self.imu_filter = g["imu_attitude"] == "filter"
+        self.gyro_bias = np.asarray(g["gyro_bias"], dtype=float)
+        self.gyro_noise = float(g["gyro_noise"])
+        self.imu_rng = np.random.default_rng(int(g["seed"]) + 1)
+        if self.imu_filter:
+            from mp4_rl.deploy.runner.estimators import GravityFilter
+            self.gravity = GravityFilter()
+            self.yaw_est = self.spawn[2]
+            self.imu_t = None
         self.lock = threading.Lock()
         self.pending_targets = None
         self.pending_reset = None           # None, or the pose to reset to ("": standing)
@@ -194,8 +209,28 @@ class Bridge(Node):
         m.velocity = v.tolist()
         self.pub_js.publish(m)
 
+    def estimated_attitude(self, t, gyro, acc):
+        """Orientation (w, x, y, z): roll and pitch from the runner's gravity filter, yaw from the gyro integrated about the
+        filtered up direction."""
+        dt = 0.01 if self.imu_t is None else max(1e-4, t - self.imu_t)
+        self.imu_t = t
+        self.gravity.update(gyro, acc * (1000.0 / 9.80665), dt)    # the filter takes mg, as the servo board reports it
+        if self.gravity.g is None:
+            return np.array([1.0, 0.0, 0.0, 0.0])
+        d = self.gravity.g                                          # gravity's direction in the body frame (down)
+        self.yaw_est += float(np.dot(gyro, -d)) * dt
+        pitch = math.asin(max(-1.0, min(1.0, float(d[0]))))
+        roll = math.atan2(-float(d[1]), -float(d[2]))
+        cr, sr, cp, sp = math.cos(roll / 2), math.sin(roll / 2), math.cos(pitch / 2), math.sin(pitch / 2)
+        cy, sy = math.cos(self.yaw_est / 2), math.sin(self.yaw_est / 2)
+        return np.array([cr * cp * cy + sr * sp * sy, sr * cp * cy - cr * sp * sy,
+                         cr * sp * cy + sr * cp * sy, cr * cp * sy - sr * sp * cy])
+
     def publish_imu(self, t):
         quat, gyro, acc = self.sim.imu()
+        if self.imu_filter:
+            gyro = gyro + self.gyro_bias + self.gyro_noise * self.imu_rng.standard_normal(3)
+            quat = self.estimated_attitude(t, gyro, acc)
         m = Imu()
         m.header.stamp, m.header.frame_id = stamp(t), "imu_link"
         m.orientation.w, m.orientation.x, m.orientation.y, m.orientation.z = (float(v) for v in quat)
