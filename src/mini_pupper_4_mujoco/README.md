@@ -71,6 +71,14 @@ Put the robot back at its start pose:
 ros2 topic pub --once /mujoco/reset std_msgs/msg/Empty "{}"
 ```
 
+Test the RL walker's get-up: put the robot down lying at its start point, or
+push it (a push does not always knock it over):
+
+```bash
+ros2 topic pub --once /mujoco/reset_pose std_msgs/msg/String "{data: left}"
+ros2 topic pub --once /mujoco/push geometry_msgs/msg/Vector3 "{x: 0.0, y: 2.0, z: 0.0}"
+```
+
 ### Set launch options
 
 Show all options:
@@ -83,6 +91,7 @@ ros2 launch mini_pupper_4_mujoco maze.launch.py --show-args
 | --- | --- | --- |
 | `locomotion` | `rl` | `rl` (RL walker) or `stanford` (Stanford gait). |
 | `spawn` | `left_top` | Start pose; see `STARTS` in `course.py`. |
+| `spawn_pose` | empty | Start standing, or lying: `left`, `right`, `back`, `nose` or `midfall` (see `FALLEN_POSES` in `sim.py`). |
 | `odom` | `ground_truth` | Source of `odom -> base_link`; see below. |
 | `nav` | `false` | Start SLAM Toolbox and Nav2. |
 | `nav_params` | depends on `locomotion` | Nav2 parameters file. |
@@ -121,12 +130,16 @@ Start poses (`spawn`), all facing `+x` unless noted:
 | `/ground_truth/odom` | `nav_msgs/Odometry` | published | 50 Hz, the simulator's true pose of `base_link`. |
 | `/tf` `odom -> base_link` | | published | The true pose, with `odom:=ground_truth`. |
 | `/joint_trajectory_controller/joint_trajectory` | `trajectory_msgs/JointTrajectory` | subscribed | Joint targets from the locomotion node; the first point is applied. |
-| `/mujoco/reset` | `std_msgs/Empty` | subscribed | Put the robot back at the start pose. |
+| `/mujoco/reset` | `std_msgs/Empty` | subscribed | Put the robot back at the start pose (lying if `spawn_pose` is set). |
+| `/mujoco/reset_pose` | `std_msgs/String` | subscribed | Put the robot back at the start point, standing (`""` or `stand`) or lying in one of `FALLEN_POSES`. |
+| `/mujoco/push` | `geometry_msgs/Vector3` | subscribed | Add `(x, y)` m/s to the body's velocity, in its heading frame (x forward, y left). |
 | `/cmd_vel` | `geometry_msgs/Twist` | to the locomotion node | From Nav2 or teleop. |
 
 `scan_tilt_filter` removes beams that hit the floor or an obstacle below the
 LiDAR when the body tilts on the ridge, the mound or the steps, so SLAM and the
-costmaps do not mark them as walls. `robot_state_publisher` publishes the
+costmaps do not mark them as walls. While the body tilts more than 40 degrees,
+the robot has fallen and the filter sends no scans: a lying robot's LiDAR sees
+the floor as walls. `robot_state_publisher` publishes the
 robot's link transforms from `urdf/mini_pupper_4.urdf.xacro`.
 
 ## Run a scored test
@@ -214,15 +227,18 @@ Pass another file with `nav_params:=/path/to/nav2.yaml`.
 - The robot often touches the walls in the 0.35 m passages.
 - The Stanford gait cannot climb the steps, so its goal is the foot of the
   steps.
-- The RL walker's get-up policy is not included yet. After a fall the walker
-  holds its stand pose; reset the robot with `/mujoco/reset`.
+- A push that does not knock the robot over can leave it facing a wall. With
+  the RL walker's Nav2 parameters, which never turn in place, Nav2 often does
+  not get it free.
+- The LiDAR has no collision shape: a robot lying on its back rests on its
+  body, not on the LiDAR as the real robot does.
 
 ## Package contents
 
 - `launch/maze.launch.py`: simulator, scan filter, robot state publisher,
   locomotion node, and optional SLAM, Nav2 and RViz2.
 - `mini_pupper_4_mujoco/sim.py`: the MuJoCo robot, servos, IMU and LiDAR,
-  without ROS.
+  fallen starts and pushes, without ROS.
 - `mini_pupper_4_mujoco/course.py`: the maze geometry, start poses and goal
   test.
 - `mini_pupper_4_mujoco/bridge_node.py`: the `bridge` node.

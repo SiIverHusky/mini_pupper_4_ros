@@ -11,7 +11,13 @@ Publishes
 Subscribes
   /joint_trajectory_controller/joint_trajectory  trajectory_msgs/JointTrajectory: joint targets (the first point
                             is applied), the topic the Stanford controller publishes to
-  /mujoco/reset             std_msgs/Empty: put the robot back at the spawn pose
+  /mujoco/reset             std_msgs/Empty: put the robot back at the spawn pose (lying, if it started lying)
+  /mujoco/reset_pose        std_msgs/String: put the robot back at the spawn point, standing ("" or "stand") or lying
+                            in one of the fallen poses of ``sim.FALLEN_POSES`` (left, right, back, nose, midfall)
+  /mujoco/push              geometry_msgs/Vector3: a push, (x, y) m/s added to the base's velocity in the body's yaw
+                            frame (x forward, y left); z is ignored
+Parameters
+  spawn_pose                "" (standing) or a fallen pose to start in, for testing the get-up
 """
 import math
 import threading
@@ -20,16 +26,16 @@ import time
 import numpy as np
 import rclpy
 from builtin_interfaces.msg import Time
-from geometry_msgs.msg import TransformStamped
+from geometry_msgs.msg import TransformStamped, Vector3
 from nav_msgs.msg import Odometry
 from rclpy.node import Node
 from rosgraph_msgs.msg import Clock
 from sensor_msgs.msg import Imu, JointState, LaserScan
-from std_msgs.msg import Empty
+from std_msgs.msg import Empty, String
 from tf2_ros import TransformBroadcaster
 from trajectory_msgs.msg import JointTrajectory
 
-from .sim import JOINT_NAMES, Sim
+from .sim import FALLEN_POSES, JOINT_NAMES, Sim
 from . import course
 
 
@@ -45,7 +51,7 @@ class Bridge(Node):
             ("course", True), ("steps", True), ("spawn", "left_bottom"), ("spawn_x", float("nan")),
             ("spawn_y", float("nan")), ("spawn_yaw", 0.0), ("delay_ms", 13), ("real_time_factor", 1.0),
             ("ground_truth_tf", False), ("lidar_xyz", [0.0434, 0.0, 0.045]), ("lidar_yaw", -math.pi / 2),
-            ("seed", 0), ("record", ""),
+            ("seed", 0), ("record", ""), ("spawn_pose", ""),
             ("lidar_range_min", 0.02)])   # m; the LD06 driver publishes ranges from 0.02 m
         g = {x.name: x.value for x in p}
         self.sim = Sim(with_course=g["course"], steps=g["steps"], delay_ms=int(g["delay_ms"]),
@@ -59,8 +65,10 @@ class Bridge(Node):
         self.gt_tf = bool(g["ground_truth_tf"])
         self.lock = threading.Lock()
         self.pending_targets = None
-        self.pending_reset = False
-        self.sim.reset(*self.spawn)
+        self.pending_reset = None           # None, or the pose to reset to ("": standing)
+        self.pending_push = None
+        self.spawn_pose = str(g["spawn_pose"])
+        self.reset_to(self.spawn_pose)
         # Recording for videos: the full state at about 30 Hz of simulated time, saved to an .npz (see render_run).
         self.record = g["record"]
         self.rec_t, self.rec_q = [], []
@@ -73,6 +81,8 @@ class Bridge(Node):
         self.tf = TransformBroadcaster(self)
         self.create_subscription(JointTrajectory, "/joint_trajectory_controller/joint_trajectory", self.on_traj, 10)
         self.create_subscription(Empty, "/mujoco/reset", self.on_reset, 10)
+        self.create_subscription(String, "/mujoco/reset_pose", self.on_reset_pose, 10)
+        self.create_subscription(Vector3, "/mujoco/push", self.on_push, 10)
         self.index = {n: i for i, n in enumerate(JOINT_NAMES)}
         self.wall_rtf = 0.0
         self.thread = threading.Thread(target=self.loop, daemon=True)
@@ -95,7 +105,31 @@ class Bridge(Node):
 
     def on_reset(self, _msg):
         with self.lock:
-            self.pending_reset = True
+            self.pending_reset = self.spawn_pose
+
+    def on_reset_pose(self, msg: String):
+        pose = "" if msg.data in ("", "stand") else msg.data
+        if pose and pose not in FALLEN_POSES:
+            self.get_logger().warn(f"/mujoco/reset_pose: unknown pose {msg.data!r} (known: {', '.join(FALLEN_POSES)})")
+            return
+        with self.lock:
+            self.pending_reset = pose
+
+    def on_push(self, msg: Vector3):
+        if not (math.isfinite(msg.x) and math.isfinite(msg.y)):
+            return
+        with self.lock:
+            self.pending_push = (float(msg.x), float(msg.y))
+
+    def reset_to(self, pose: str):
+        """Reset the robot; the simulated time goes on (/clock never jumps back)."""
+        t = self.sim.d.time
+        if pose:
+            self.sim.reset_fallen(pose, *self.spawn)
+        else:
+            self.sim.reset(*self.spawn)
+        self.sim.d.time = t
+        self.sim.t = float(t)
 
     # ------------------------------------------------------------------ simulation loop
     def loop(self):
@@ -105,10 +139,15 @@ class Bridge(Node):
         while rclpy.ok():
             with self.lock:
                 tgt, self.pending_targets = self.pending_targets, None
-                rst, self.pending_reset = self.pending_reset, False
-            if rst:
-                sim.reset(*self.spawn)
+                rst, self.pending_reset = self.pending_reset, None
+                push, self.pending_push = self.pending_push, None
+            if rst is not None:
+                self.reset_to(rst)
                 wall0, sim0 = time.monotonic(), sim.t
+                self.get_logger().info(f"reset to {rst or 'standing'} at {self.spawn}")
+            if push is not None:
+                sim.push(*push)
+                self.get_logger().info(f"push {push} m/s (body yaw frame) at sim {sim.t:.2f} s")
             if tgt is not None:
                 sim.set_joint_targets(tgt)
             sim.step(5)                                     # 5 ms of physics per round

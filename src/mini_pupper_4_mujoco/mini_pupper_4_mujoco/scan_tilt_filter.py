@@ -10,9 +10,13 @@ point lies. A beam that lands more than ``max_drop`` below the lidar (the floor,
 removed (+inf); a beam that stays near the lidar's height (a wall) is kept, with its range shortened to the
 horizontal distance.
 
+While the body is tilted more than ``max_tilt_deg`` (default 40 degrees; walking over the maze's obstacles tilts it
+less than about 32), the robot has fallen and no scans are sent at all: a lying robot's lidar is only a few
+centimetres above the floor, so its floor hits would pass as walls and block the planner after the robot gets up.
+
 Subscribes  scan_raw (sensor_msgs/LaserScan), imu/data (sensor_msgs/Imu, orientation)
 Publishes   scan (sensor_msgs/LaserScan)
-Parameters  lidar_yaw (rad, the lidar's yaw on the body, as in the URDF), max_drop (m)
+Parameters  lidar_yaw (rad, the lidar's yaw on the body, as in the URDF), max_drop (m), max_tilt_deg (deg; 0: no limit)
 """
 import math
 
@@ -33,8 +37,9 @@ class ScanLeveller(Node):
         super().__init__("scan_tilt_filter")
         self.lidar_yaw = float(self.declare_parameter("lidar_yaw", -math.pi / 2).value)
         self.max_drop = float(self.declare_parameter("max_drop", 0.05).value)
+        self.max_tilt_deg = float(self.declare_parameter("max_tilt_deg", 40.0).value)
         self.R = None
-        self.n_scans = self.removed = self.beams = 0
+        self.n_scans = self.removed = self.beams = self.tilted = 0
         self.pub = self.create_publisher(LaserScan, "scan", 10)
         self.create_subscription(Imu, "imu/data", self.on_imu, 20)
         self.create_subscription(LaserScan, "scan_raw", self.on_scan, 10)
@@ -47,6 +52,9 @@ class ScanLeveller(Node):
 
     def on_scan(self, m: LaserScan):
         if self.R is None:
+            return
+        if self.max_tilt_deg > 0 and self.R[2, 2] < math.cos(math.radians(self.max_tilt_deg)):
+            self.tilted += 1                               # fallen: no scan
             return
         n = len(m.ranges)
         if self.cache is None or self.cache[0] != (n, m.angle_min, m.angle_increment):
@@ -68,7 +76,8 @@ class ScanLeveller(Node):
 
     def report(self):
         self.get_logger().info(f"scans {self.n_scans}, beams removed as floor or obstacle hits "
-                               f"{self.removed} of {self.beams}")
+                               f"{self.removed} of {self.beams}; scans dropped while tilted over "
+                               f"{self.max_tilt_deg:g} deg: {self.tilted}")
 
 
 def main():

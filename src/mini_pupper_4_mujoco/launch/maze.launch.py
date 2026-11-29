@@ -28,6 +28,9 @@ def generate_launch_description():
                               description="start pose: left_top, left_bottom, left_bottom_north, maze_launch, or "
                                           "wall_nose, wall_side, wall_mid, wall_lower (touching a wall); "
                                           "see STARTS in course.py"),
+        DeclareLaunchArgument("spawn_pose", default_value="",
+                              description="empty: start standing; left, right, back, nose or midfall: start lying "
+                                          "(see FALLEN_POSES in sim.py), to test the RL walker's get-up"),
         DeclareLaunchArgument("odom", default_value="ground_truth",
                               description="ground_truth: odom -> base_link is the simulator's true pose. Fused "
                                           "odometry is not implemented yet; any other value publishes no "
@@ -45,7 +48,7 @@ def generate_launch_description():
                               description="minimum range of the simulated lidar (m); the LD06 driver publishes from 0.02"),
         Node(package="mini_pupper_4_mujoco", executable="bridge", output="screen",
              parameters=[{"spawn": lc("spawn"), "real_time_factor": ParameterValue(lc("real_time_factor"), value_type=float),
-                          "record": lc("record"),
+                          "record": lc("record"), "spawn_pose": lc("spawn_pose"),
                           "lidar_range_min": ParameterValue(lc("lidar_min"), value_type=float),
                           "ground_truth_tf": ParameterValue(PythonExpression(["'", lc("odom"), "' == 'ground_truth'"]), value_type=bool)}]),
         Node(package="mini_pupper_4_mujoco", executable="scan_tilt_filter", output="screen",

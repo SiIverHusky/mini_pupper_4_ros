@@ -6,6 +6,18 @@ delay and the knee rod come from ``mp4_sim`` (mini_pupper_4_sim). They are built
 the Mini Pupper RL tutorial. Targets are joint angles in the URDF convention (the URDF and the MuJoCo model share
 frames, joint origins and axes). The knee servo's target is computed through the rod:
 knee_drive = c_thigh * thigh + c_calf * calf (``tendon_coefs`` in the calibration contract).
+
+``getup_contacts`` (default on) applies the contact settings the get-up policy was trained with
+(``mp4_sim.envs.contact``): collisions between the legs and between the legs and the hip housings, none between the
+thighs and the base (the joint limits keep them apart), and stiffer contacts for everything but the feet. Without them
+a fallen robot's legs pass through each other and the body sinks into the floor. The feet keep their own contacts, so
+walking is unchanged.
+
+``reset_fallen`` places the robot lying, for testing the get-up: the get-up evaluation's fixed starts (``left``: roll
++90 degrees, ``right``: roll -90, ``back``: roll 180, ``nose``: pitch +75, nose down) at the stand's joint angles,
+raised until nothing penetrates the floor by more than 2 mm; and ``midfall``: rolled 55 degrees to the left and still
+rolling at 4 rad/s about the feet. A nose-up start is not offered: at the stand's joint angles it tips back onto its
+feet or its back within a second. ``push`` adds a horizontal velocity to the base, in the body's yaw frame.
 """
 from __future__ import annotations
 
@@ -16,6 +28,7 @@ import numpy as np
 from mp4_sim import paths
 from mp4_sim.actuators import bank, choice, fits
 from mp4_sim.calibration import Contract
+from mp4_sim.envs import contact
 from mp4_sim.robot import model as robot_model
 
 from . import course
@@ -25,16 +38,27 @@ URDF_LEG = {"FR": "front_right", "FL": "front_left", "RR": "back_right", "RL": "
 URDF_JOINT = {"hip": "hip_joint", "thigh": "leg_upper_joint", "calf": "leg_lower_joint"}
 JOINT_NAMES = [f"{URDF_LEG[g]}_{URDF_JOINT[j]}" for g in LEGS for j in ("hip", "thigh", "calf")]
 MOTORS = {"abd": "md300_id_1_m6.json", "hip": "md300_id_2_m6.json", "knee": "md300_id_3_m6.json"}
+# (roll, pitch) in degrees; with the heading, R = Rz(yaw) Ry(pitch) Rx(roll), as in the get-up task
+FALLEN_POSES = {"left": (90.0, 0.0), "right": (-90.0, 0.0), "back": (180.0, 0.0), "nose": (0.0, 75.0),
+                "midfall": (55.0, 0.0)}
+MIDFALL_OMEGA = 4.0         # rad/s about the body's x axis at "midfall" (the task's mid-fall range: 2-6 rad/s)
+MIDFALL_R = 0.0747          # m: the stand height, the radius of the turn about the feet
+SPAWN_Z = 0.08              # m: the base's start height (the task's range: 0.06-0.10), then raised out of the floor
+OVERLAP_M = 0.002           # m: a start penetrating the floor more than this is raised by the penetration + 2 mm
 
 
 class Sim:
     def __init__(self, with_course: bool = True, steps: bool = True, delay_ms: int = 13,
                  lidar_xyz=(0.0434, 0.0, 0.045), lidar_yaw: float = -math.pi / 2, lidar_beams: int = 450,
-                 lidar_range=(0.02, 8.0), lidar_noise: float = 0.01, seed: int = 0):
+                 lidar_range=(0.02, 8.0), lidar_noise: float = 0.01, seed: int = 0, getup_contacts: bool = True):
         motors = bank.load_models({role: paths.ACTUATOR_PARAMS / "md300" / f for role, f in MOTORS.items()})
         for motor in motors.values():
             choice.apply_md300_firmware(motor.actuator, choice.MD300_FIRMWARE)
         spec = robot_model.get_spec(strip_visuals=False, self_collision=True, limits=True, foot_solref=(0.01, 1.0))
+        self.getup_contacts = bool(getup_contacts)
+        if self.getup_contacts:     # on the robot alone, before the floor and the maze are added
+            contact.getup_collisions(spec, thigh_base=False)
+            contact.stiff_contacts(spec, contact.CONTACT_SOLREF)
         bank.add_servos(spec, motors)
         course.add_floor(spec)
         if with_course:
@@ -80,6 +104,49 @@ class Sim:
         self.bank.reset()
         self.bank.set_targets(target.ravel())
         self.t = 0.0
+
+    def reset_fallen(self, pose: str, x=-0.55, y=0.0, yaw=0.0):
+        """Place the robot lying in ``pose`` (FALLEN_POSES) at (x, y), heading ``yaw``, the joints at the calibrated
+        stand, at rest. Returns the base height it was placed at."""
+        roll, pitch = (math.radians(v) for v in FALLEN_POSES[pose])
+        self.reset(x, y, 0.0)
+        qr = np.array([math.cos(roll / 2), math.sin(roll / 2), 0, 0])
+        qp = np.array([math.cos(pitch / 2), 0, math.sin(pitch / 2), 0])
+        qy = np.array([math.cos(yaw / 2), 0, 0, math.sin(yaw / 2)])
+        q, tmp = np.zeros(4), np.zeros(4)
+        mujoco.mju_mulQuat(tmp, qp, qr)
+        mujoco.mju_mulQuat(q, qy, tmp)
+        mid = pose == "midfall"
+        z = 0.03 if mid else SPAWN_Z
+        for _ in range(12):
+            self.d.qpos[:3] = x, y, z
+            self.d.qpos[3:7] = q
+            self.d.qvel[:] = 0
+            mujoco.mj_forward(self.m, self.d)
+            n = self.d.ncon
+            body = self.m.geom_bodyid[self.d.contact.geom[:n]]
+            world = (body[:, 0] == 0) != (body[:, 1] == 0)        # the robot against the world
+            pen = float(max(0.0, -self.d.contact.dist[:n][world].min())) if world.any() else 0.0
+            if pen <= (0.0 if mid else OVERLAP_M) and not (mid and world.any()):
+                break
+            z += pen + 0.002
+        if mid:                     # rolling about the feet: angular velocity (body frame in qvel), the base's speed
+            R = self.d.xmat[self.base].reshape(3, 3).copy()
+            w = R @ np.array([MIDFALL_OMEGA, 0.0, 0.0])
+            self.d.qvel[3:6] = R.T @ w
+            self.d.qvel[0:3] = np.cross(w, R @ np.array([0.0, 0.0, MIDFALL_R]))
+            mujoco.mj_forward(self.m, self.d)
+        self.bank.reset()
+        self.bank.set_targets(self.stand_targets)
+        return z
+
+    def push(self, dvx: float, dvy: float):
+        """Add (dvx, dvy) m/s, in the body's yaw frame (x forward, y left), to the base's velocity."""
+        R = self.d.xmat[self.base].reshape(3, 3)
+        yaw = math.atan2(R[1, 0], R[0, 0])
+        c, s = math.cos(yaw), math.sin(yaw)
+        self.d.qvel[0] += c * dvx - s * dvy
+        self.d.qvel[1] += s * dvx + c * dvy
 
     def set_joint_targets(self, q12):
         """Joint angles in the order of JOINT_NAMES (per leg: hip, upper, lower) -> servo targets through the rod."""

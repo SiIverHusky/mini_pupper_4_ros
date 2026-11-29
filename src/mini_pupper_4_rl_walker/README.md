@@ -1,9 +1,11 @@
 # mini_pupper_4_rl_walker
 
 Use this package to walk the Mini Pupper 4 SKU2 with the RL walking policy
-from `mini_pupper_4_policies`. The `walker` node has the same interface as the
-Stanford controller in `mini_pupper_4_control`: it reads velocity commands on
-`/cmd_vel` and publishes joint targets for the joint trajectory topic.
+from `mini_pupper_4_policies`, and to get it back on its feet after a fall
+with the RL get-up policy from the same package. The `walker` node has the
+same interface as the Stanford controller in `mini_pupper_4_control`: it reads
+velocity commands on `/cmd_vel` and publishes joint targets for the joint
+trajectory topic.
 
 Use it with the MuJoCo simulator in `mini_pupper_4_mujoco`, which starts it
 with `locomotion:=rl`. The node publishes joint targets only; it does not drive
@@ -16,6 +18,8 @@ Install them as described in the
 [mini_pupper_4_mujoco README](../mini_pupper_4_mujoco/README.md#prerequisites):
 `mp4-sim` at tag `v0.2.0` and `mp4-rl` at commit
 `64021d25e2c31798e64d59916ecb94ed6aa60041`, both with `pip install --no-deps`.
+The get-up imports the runner from `mp4_rl`, which also needs `pyserial`
+(`sudo apt install python3-serial` if it is missing).
 
 Build and source the workspace:
 
@@ -58,9 +62,9 @@ ros2 topic echo /locomotion/state
 | --- | --- | --- | --- |
 | `/cmd_vel` | `geometry_msgs/Twist` | subscribed | `linear.x`, `linear.y`, `angular.z`. |
 | `/joint_states` | `sensor_msgs/JointState` | subscribed | Expected at 200 Hz; each message is one 5 ms joint sample. |
-| `/imu/data` | `sensor_msgs/Imu` | subscribed | Orientation and angular velocity. |
+| `/imu/data` | `sensor_msgs/Imu` | subscribed | Orientation, angular velocity and linear acceleration. |
 | `/joint_trajectory_controller/joint_trajectory` | `trajectory_msgs/JointTrajectory` | published | One point, 12 joints, every 20 ms. |
-| `/locomotion/state` | `std_msgs/String` | published | `standing`, `walking` or `fallen`, every 20 ms. |
+| `/locomotion/state` | `std_msgs/String` | published | `standing`, `walking`, `fallen` or `getting_up`, every 20 ms. |
 
 The node publishes nothing until it has received both joint states and IMU
 data.
@@ -77,16 +81,45 @@ A command with a non-finite value is replaced by zero. When no command arrives
 for `command_timeout` seconds, the command becomes zero and the walker stands
 and balances in place.
 
-When the body tilts more than 60 degrees, the node reports `fallen` and sends
-the stand pose instead of the policy's targets. It returns to the policy once
-the body is upright again. The get-up policy is not included yet, so a fallen
-robot does not stand up by itself; in simulation, reset it with `/mujoco/reset`.
+## Understand the get-up
+
+The node switches between the walking and the get-up policy with the rules and
+constants of the robot's runner in `mini_pupper_4_rl`, imported from its
+`mp4_rl.deploy.runner` package (`getup.py`):
+
+1. A complementary filter of the gyro and the accelerometer gives the tilt.
+2. A fall is a tilt over 60 degrees for 0.3 s, or over 45 degrees while
+   turning faster than 2 rad/s. The get-up policy takes over and `cmd_vel` is
+   ignored.
+3. If the robot is still tilted over 45 degrees one second after the get-up
+   policy's 4-second phase clock has run out, the clock restarts.
+4. When the robot is upright and still with its joints near the stand pose,
+   the walker takes over again.
+5. After `getup_timeout` seconds in one get-up, or a fall after `getup_max`
+   get-ups, the node gives up: it reports `fallen` and stops publishing, and
+   the robot holds its last targets.
+
+`/locomotion/state` is `getting_up` during a get-up, and `fallen` while the
+robot lies tilted over 60 degrees in a get-up or after the node has given up.
+
+To try it in simulation, start the robot lying, or put it down lying, and
+watch the state:
+
+```bash
+ros2 launch mini_pupper_4_mujoco maze.launch.py locomotion:=rl spawn_pose:=left
+ros2 topic pub --once /mujoco/reset_pose std_msgs/msg/String "{data: back}"
+ros2 topic echo /locomotion/state
+```
 
 ## Configure the node
 
 | Parameter | Default | Use |
 | --- | --- | --- |
 | `policy_dir` | `mini_pupper_4_policies` share, `policies/walker` | Folder with the walking policy's `policy.npz`. |
+| `getup_policy_dir` | `mini_pupper_4_policies` share, `policies/getup` | Folder with the get-up policy's `policy.npz`. |
+| `getup_timeout` | `20.0` | Seconds in one get-up before the node gives up. |
+| `getup_max` | `10` | Get-ups before a further fall makes the node give up; `0` turns the get-up off. |
+| `getup_phase_restart` | `1.0` | Seconds after the phase clock's end before it restarts while still tilted; `0`: never. |
 | `command_timeout` | `0.5` | Seconds without a command before the command becomes zero. |
 | `trajectory_topic` | `/joint_trajectory_controller/joint_trajectory` | JointTrajectory output topic. |
 
@@ -131,6 +164,8 @@ both are below `1e-6`.
 
 - `mini_pupper_4_rl_walker/walker.py`: the policy, observation and joint
   conversion, without ROS.
+- `mini_pupper_4_rl_walker/getup.py`: fall detection and the switching
+  between the walking and the get-up policy, without ROS.
 - `mini_pupper_4_rl_walker/walker_node.py`: the `walker` node.
 - `test/parity_play.py`: the comparison with the RL tutorial's `play.py`.
 
