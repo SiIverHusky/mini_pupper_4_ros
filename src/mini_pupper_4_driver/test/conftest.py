@@ -1,0 +1,54 @@
+"""Fixtures: the fake servo board of mini_pupper_4_rl's tests (tests/cpu/fake_esp32.py, imported in place), at the
+runner tests' fixed calibration. Set MP4_RL_REPO to a checkout of mini_pupper_4_rl."""
+import gc
+import os
+import sys
+from pathlib import Path
+
+import pytest
+
+RL_TESTS = Path(os.environ["MP4_RL_REPO"]) / "tests" / "cpu"
+WORKSHOP = Path(__file__).resolve().parents[2]                  # the workspace's src/
+for path in (Path(__file__).resolve().parents[1], RL_TESTS):
+    if str(path) not in sys.path:
+        sys.path.insert(0, str(path))
+
+from fake_esp32 import FakeRobot  # noqa: E402
+
+from mp4_rl.common.policy import CONTRACT_JSON, Contract  # noqa: E402
+from mp4_rl.deploy.runner import runner as rn  # noqa: E402
+
+TEST_CONTRACT_JSON = RL_TESTS / "data" / "sku2_contract_test.json"
+C = Contract.load(TEST_CONTRACT_JSON)          # the runner's tests' fixed calibration
+PACKAGED = Contract.load(CONTRACT_JSON)        # mp4_sim v0.2.0's SKU2 contract (the walker's and the bridge's)
+MOUNT = rn.load_mount()[1]
+
+
+@pytest.fixture
+def robot(monkeypatch):
+    """The fake robot, as the runner's tests build it (robot_helpers.fake_robot): the contract, the mount, the gains."""
+    gc.collect()
+    monkeypatch.setattr(rn, "HOLD_AFTER_S", 0.2)
+    f = FakeRobot(C, MOUNT, rn.IDENTIFIED)
+    yield f
+    f.close()
+
+
+@pytest.fixture
+def make_core(robot):
+    from mini_pupper_4_driver import core as dc
+    made = []
+
+    def make(**kw):
+        log = []
+        core = dc.DriverCore(robot.port, contract=C, mount=MOUNT, out=log.append, **kw)
+        core.log = log
+        made.append(core)
+        return core
+    yield make
+    for core in made:
+        try:
+            core.estop() if core.streaming else None
+            core.close()
+        except Exception:
+            pass
