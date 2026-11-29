@@ -64,11 +64,16 @@ class Check(Node):
             rclpy.spin_once(self, timeout_sec=0.05)
         for t in counts:
             counts[t] = 0
-        t0 = self.get_clock().now()
+        sim = []                       # simulated time from /clock, so a slow laptop still passes
+        clock = (self.create_subscription(Clock, "/clock", lambda m: sim.append(m.clock.sec + m.clock.nanosec * 1e-9), 50)
+                 if use_sim_time() else None)
+        t0 = time.monotonic()
         self.spin_for(LISTEN_S)
-        elapsed = (self.get_clock().now() - t0).nanoseconds * 1e-9   # simulated seconds in simulation, so a slow laptop passes
+        elapsed = sim[-1] - sim[0] if len(sim) > 1 else time.monotonic() - t0
         for s in subs:
             self.destroy_subscription(s)
+        if clock:
+            self.destroy_subscription(clock)
         return {t: counts[t] / max(elapsed, 1e-3) for t in counts}
 
     def frame(self, parent, child):

@@ -121,6 +121,9 @@ local_costmap:
       publish_frequency: 2.0
       global_frame: odom
       robot_base_frame: base_link
+      # Under simulated time the deadline is set before the first /clock arrives (now() = 0): with the default 60 s,
+      # a costmap started after a minute of simulation gives up at once. Wait as long as it takes.
+      initial_transform_timeout: 100000.0
       rolling_window: true
       width: 3
       height: 3
@@ -156,6 +159,9 @@ global_costmap:
       publish_frequency: 1.0
       global_frame: map
       robot_base_frame: base_link
+      # Under simulated time the deadline is set before the first /clock arrives (now() = 0): with the default 60 s,
+      # a costmap started after a minute of simulation gives up at once. Wait as long as it takes.
+      initial_transform_timeout: 100000.0
       resolution: 0.05
       width: 6
       height: 6
