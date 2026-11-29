@@ -20,3 +20,4 @@ Neither is copied into this package.
 The tests drive the fake servo board `tests/cpu/fake_esp32.py` of the same
 `mini_pupper_4_rl` commit, imported from a checkout given by `MP4_RL_REPO`.
 It is not copied into this package.
+They also use that commit's test calibration, `tests/cpu/data/sku2_contract_test.json`.

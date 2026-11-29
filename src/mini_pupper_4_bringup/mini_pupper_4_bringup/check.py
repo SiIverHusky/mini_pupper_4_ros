@@ -64,10 +64,12 @@ class Check(Node):
             rclpy.spin_once(self, timeout_sec=0.05)
         for t in counts:
             counts[t] = 0
+        t0 = self.get_clock().now()
         self.spin_for(LISTEN_S)
+        elapsed = (self.get_clock().now() - t0).nanoseconds * 1e-9   # simulated seconds in simulation, so a slow laptop passes
         for s in subs:
             self.destroy_subscription(s)
-        return {t: counts[t] / LISTEN_S for t in counts}       # per second of wall time
+        return {t: counts[t] / max(elapsed, 1e-3) for t in counts}
 
     def frame(self, parent, child):
         end = time.monotonic() + LISTEN_S

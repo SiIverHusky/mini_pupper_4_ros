@@ -19,7 +19,7 @@ The rules and constants are those of the Raspberry Pi runner in ``mini_pupper_4_
   ``--getup-max``). The runner then turns the servos off; here the robot holds its last targets (``step`` returns None).
 
 Differences from the runner: no serial link (no firmware echo or link watch), the IMU at its topic's rate (100 Hz in
-the simulator, 200 Hz on the robot), times from the IMU stamps and the ROS clock, no heading loop (the turn comes from
+the simulator and from the robot driver), times from the IMU stamps and the ROS clock, no heading loop (the turn comes from
 cmd_vel), and gravity in the observations from the IMU message's orientation, as the walker uses it.
 """
 from __future__ import annotations

@@ -145,6 +145,9 @@ class Bridge(Node):
             self.sim.reset(*self.spawn)
         self.sim.d.time = t
         self.sim.t = float(t)
+        if self.imu_filter:                 # the attitude estimate starts again from the new pose
+            from mp4_rl.deploy.runner.estimators import GravityFilter
+            self.gravity, self.yaw_est, self.imu_t = GravityFilter(), self.spawn[2], None
 
     # ------------------------------------------------------------------ simulation loop
     def loop(self):

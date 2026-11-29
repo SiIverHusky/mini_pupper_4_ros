@@ -23,7 +23,7 @@ def generate_launch_description():
     return LaunchDescription([
         DeclareLaunchArgument("gait", default_value="rl", description="rl or classic"),
         DeclareLaunchArgument("spawn", default_value="left_top", description="simulation: the start area"),
-        DeclareLaunchArgument("rviz", default_value="true"),
+        DeclareLaunchArgument("rviz", default_value="true" if mode() == "sim" else "false"),
         layer("sim", spawn=spawn) if mode() == "sim" else layer("robot"),
         layer("description"),
         layer("perception"),

@@ -13,7 +13,7 @@ Drive the robot with either locomotion node:
 - `rl`: the RL walker from `mini_pupper_4_rl_walker`;
 - `stanford`: the Stanford gait from `mini_pupper_4_control`.
 
-The package is simulation only. It does not drive physical motors.
+The simulator is this package; on the robot, `mini_pupper_4_driver` takes its place.
 
 ## Prerequisites
 
@@ -21,6 +21,7 @@ Install the Python packages the simulator needs. None of them are ROS packages;
 install them with pip:
 
 ```bash
+sudo apt install python3-serial
 pip install --user --break-system-packages "mujoco==3.7.0"
 pip install --user --break-system-packages --no-deps \
   "mp4-sim @ git+https://github.com/mangdangroboticsclub/mini_pupper_4_sim.git@v0.2.0" \

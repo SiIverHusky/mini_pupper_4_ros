@@ -17,3 +17,5 @@ not copied here:
 The gait limits in `odometry_node.py` are those of the RL walker
 (`mini_pupper_4_rl_walker`) and the Stanford controller
 (`mini_pupper_4_control`).
+In simulation, the odometry layer starts the EKF at the spawn pose from
+`mini_pupper_4_mujoco`'s `course.STARTS`.

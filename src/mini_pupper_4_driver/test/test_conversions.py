@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Joint <-> servo (knee rod) <-> dd, names, the record, the attitude maths. No port."""
 import ast
 import math

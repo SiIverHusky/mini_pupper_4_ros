@@ -8,8 +8,9 @@ velocity commands on `/cmd_vel` and publishes joint targets for the joint
 trajectory topic.
 
 Use it with the MuJoCo simulator in `mini_pupper_4_mujoco`, which starts it
-with `locomotion:=rl`. The node publishes joint targets only; it does not drive
-physical motors.
+with `locomotion:=rl`. The node publishes joint targets only; on the robot,
+`mini_pupper_4_driver` sends them to the servos. The get-up policy needs
+`python3-serial` (the runner's link module is imported with it).
 
 ## Prerequisites
 
@@ -118,7 +119,7 @@ ros2 topic echo /locomotion/state
 | `policy_dir` | `mini_pupper_4_policies` share, `policies/walker` | Folder with the walking policy's `policy.npz`. |
 | `getup_policy_dir` | `mini_pupper_4_policies` share, `policies/getup` | Folder with the get-up policy's `policy.npz`. |
 | `getup_timeout` | `20.0` | Seconds in one get-up before the node gives up. |
-| `getup_max` | `10` | Get-ups before a further fall makes the node give up; `0` turns the get-up off. |
+| `getup_max` | `10` | Get-ups before a further fall makes the node give up; `0`: the first fall ends walking (restart the node). |
 | `getup_phase_restart` | `1.0` | Seconds after the phase clock's end before it restarts while still tilted; `0`: never. |
 | `command_timeout` | `0.5` | Seconds without a command before the command becomes zero. |
 | `trajectory_topic` | `/joint_trajectory_controller/joint_trajectory` | JointTrajectory output topic. |

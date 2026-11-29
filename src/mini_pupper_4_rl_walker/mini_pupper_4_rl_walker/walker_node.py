@@ -11,7 +11,7 @@ walker stands and balances.
 Falls and get-ups follow the robot runner's rules (``getup.Locomotion``). While the robot is fallen or getting up,
 cmd_vel is ignored. "fallen" means lying (tilted over 60 degrees during a get-up) or given up (``getup_timeout``
 seconds in one get-up, or a fall after ``getup_max`` get-ups); after giving up the node sends nothing more and the
-robot holds its last targets. ``getup_max`` 0 turns the get-up off.
+robot holds its last targets. ``getup_max`` 0: the first fall ends walking.
 """
 import math
 from pathlib import Path

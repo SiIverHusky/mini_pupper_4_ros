@@ -146,7 +146,16 @@ ros2 launch mini_pupper_4_bringup robot.launch.py
 ros2 run mini_pupper_4_bringup check robot
 ```
 
-`publish_only:=false` lets the legs follow the locomotion layer. Read the
+`publish_only:=false` lets the legs follow the locomotion layer: the driver arms,
+ramps the legs to the stand, and turns the servos off again after 10 s without
+joint targets. The get-up is off unless you pass `getup:=auto`; keep it off until
+walking works. To turn the servos off at once:
+
+```bash
+ros2 topic pub --once /estop std_msgs/msg/Bool "{data: true}"
+```
+
+Read the
 [driver's README](../mini_pupper_4_driver/README.md) first. The other layers
 are the same as in simulation; on the robot the EKF starts at zero. The robot
 layer has not been run on a robot yet.
@@ -156,6 +165,12 @@ layer has not been run on a robot yet.
 - The classic gait often stops on the mound when it is given a single goal
   past it. Give it waypoints along the passages' centre lines with
   `NavigateThroughPoses`, as `course_run`'s `steps_route` does.
+- `stack.launch.py` on the robot starts the robot layer publish-only; start the
+  layers one by one to drive the legs.
+- The LiDAR's mount differs between this package's description (from the
+  MuJoCo model, 4.3 cm ahead of the body's centre) and `mini_pupper_4_navigation`'s
+  LiDAR launch file. Measure your robot's before mapping with it.
+- `check` counts messages per simulated second in simulation; on the robot, per second.
 - `check navigation` tests the lifecycle states only: it passes even if a Nav2
   node runs on the wrong clock.
 

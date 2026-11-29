@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """The driver core against the runner's fake ESP32 on a pty (tests/cpu/fake_esp32.py): refusals, streaming, stops, the
 get-up, the e-stop, publish-only, the record."""
 import math

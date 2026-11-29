@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """driver_node.py's wiring with STUB rclpy and message modules (no ROS here): parameters, topics, rates, the callbacks
 into the core. It does not test rclpy, DDS, QoS or real message types."""
 import sys

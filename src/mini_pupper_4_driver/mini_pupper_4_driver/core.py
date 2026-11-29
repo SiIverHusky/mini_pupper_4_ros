@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """The core of a ROS 2 driver for the Mini Pupper 4 SKU2 (Raspberry Pi 5 + ESP32 servo board), without ROS.
 
 It makes the robot look like the MuJoCo bridge (``mini_pupper_4_mujoco/bridge_node.py``): joint angles in URDF radians
@@ -183,7 +184,7 @@ class JointMap:
 
 def quaternion_from_gravity(g_down, yaw: float) -> tuple[float, float, float, float]:
     """(w, x, y, z): roll and pitch from gravity's direction in the body frame (pointing down), yaw given; the bridge's
-    ``estimated_attitude`` maths (bridge_node.py 209-223)."""
+    ``estimated_attitude`` maths (``bridge_node.py``)."""
     d = np.asarray(g_down, dtype=float)
     pitch = math.asin(max(-1.0, min(1.0, float(d[0]))))
     roll = math.atan2(-float(d[1]), -float(d[2]))

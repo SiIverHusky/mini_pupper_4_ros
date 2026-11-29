@@ -16,9 +16,12 @@ def generate_launch_description():
     return LaunchDescription([
         DeclareLaunchArgument("publish_only", default_value="true", description="true: sensors only, the servos stay idle"),
         DeclareLaunchArgument("port", default_value="/dev/ttyAMA0", description="the servo board's serial port"),
+        DeclareLaunchArgument("getup", default_value="off",
+                              description="off: a fall turns the servos off; auto: the get-up, if the firmware has its mode"),
         DeclareLaunchArgument("lidar_port", default_value="/dev/ttyAMA2", description="the lidar's serial port"),
         Node(package="mini_pupper_4_driver", executable="driver", output="screen",
-             parameters=[{"port": Lc("port"), "publish_only": ParameterValue(Lc("publish_only"), value_type=bool)}]),
+             parameters=[{"port": Lc("port"), "getup": Lc("getup"),
+                          "publish_only": ParameterValue(Lc("publish_only"), value_type=bool)}]),
         Node(package="ldlidar_stl_ros2", executable="ldlidar_stl_ros2_node", name="ld06", output="screen",
              respawn=True, respawn_delay=2.0,
              parameters=[{"product_name": "LDLiDAR_LD06", "topic_name": "scan_raw", "frame_id": "lidar_link",

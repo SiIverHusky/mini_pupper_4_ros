@@ -44,3 +44,9 @@ adapted from Nav2's (Jazzy) `navigate_to_pose_w_replanning_and_recovery.xml`
 and `navigate_through_poses_w_replanning_and_recovery.xml` in the
 `nav2_bt_navigator` package (Apache-2.0). The changes are listed at the top of
 each file.
+
+With `imu_attitude:=filter`, the bridge estimates the attitude with
+`GravityFilter` from `mp4_rl.deploy.runner.estimators` (mini_pupper_4_rl
+`64021d2`, Apache-2.0), imported, not copied. The get-up's contact settings in
+`sim.py` come from `mp4_sim.envs.contact` (mini_pupper_4_sim `v0.2.0`,
+Apache-2.0).
