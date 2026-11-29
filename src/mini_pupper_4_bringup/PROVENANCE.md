@@ -1,0 +1,19 @@
+# Provenance
+
+The launch files, the Python modules and `config/ekf.yaml` in this package are
+new workshop code under the Apache-2.0 license in `LICENSE`.
+
+They start nodes and use configuration files from other packages, which are
+not copied here:
+
+- `mini_pupper_4_mujoco`: the simulator, the scan leveller, the URDF and the
+  Nav2 parameters files;
+- `mini_pupper_4_rl_walker` and `mini_pupper_4_control`: the gaits;
+- `mini_pupper_4_driver` and `ldlidar_stl_ros2`: the robot's driver and LiDAR;
+- `mini_pupper_4_navigation`: SLAM Toolbox's launch file and parameters, and
+  the RViz2 configuration;
+- Nav2's `nav2_bringup` and `robot_localization` (Apache-2.0 and BSD-3-Clause).
+
+The gait limits in `odometry_node.py` are those of the RL walker
+(`mini_pupper_4_rl_walker`) and the Stanford controller
+(`mini_pupper_4_control`).

@@ -3,6 +3,7 @@
 
     ros2 launch mini_pupper_4_mujoco maze.launch.py locomotion:=rl nav:=true
     ros2 launch mini_pupper_4_mujoco maze.launch.py locomotion:=stanford nav:=true
+    ros2 launch mini_pupper_4_mujoco maze.launch.py locomotion:=rl nav:=true odom:=fused imu_attitude:=filter
 """
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription
@@ -32,9 +33,12 @@ def generate_launch_description():
                               description="empty: start standing; left, right, back, nose or midfall: start lying "
                                           "(see FALLEN_POSES in sim.py), to test the RL walker's get-up"),
         DeclareLaunchArgument("odom", default_value="ground_truth",
-                              description="ground_truth: odom -> base_link is the simulator's true pose. Fused "
-                                          "odometry is not implemented yet; any other value publishes no "
-                                          "odom -> base_link transform"),
+                              description="ground_truth: odom -> base_link is the simulator's true pose; fused: leg "
+                                          "odometry and the gyro in an EKF, as on the robot (from "
+                                          "mini_pupper_4_bringup); any other value publishes no odom -> base_link"),
+        DeclareLaunchArgument("odom_scale", default_value="",
+                              description="with odom:=fused, achieved / commanded speed of the gait (empty: the "
+                                          "value measured in simulation)"),
         DeclareLaunchArgument("imu_attitude", default_value="simulator",
                               description="simulator: the IMU's true orientation; filter: the orientation the robot "
                                           "can estimate (complementary filter for roll and pitch, gyro yaw)"),
@@ -68,6 +72,13 @@ def generate_launch_description():
              parameters=[{"use_sim_time": True}], condition=LaunchConfigurationEquals("locomotion", "rl")),
         Node(package="mini_pupper_4_control", executable="stanford_locomotion", output="screen",
              parameters=[{"use_sim_time": True}], condition=LaunchConfigurationEquals("locomotion", "stanford")),
+        # Fused odometry is the stack's odometry layer; the EKF starts at the spawn pose, so the map lines up with the maze.
+        IncludeLaunchDescription(
+            PythonLaunchDescriptionSource(PathJoinSubstitution(
+                [FindPackageShare("mini_pupper_4_bringup"), "launch", "odometry.launch.py"])),
+            launch_arguments={"gait": PythonExpression(["'classic' if '", lc("locomotion"), "' == 'stanford' else 'rl'"]),
+                              "spawn": lc("spawn"), "scale": lc("odom_scale")}.items(),
+            condition=LaunchConfigurationEquals("odom", "fused")),
         IncludeLaunchDescription(
             PythonLaunchDescriptionSource(PathJoinSubstitution(
                 [FindPackageShare("mini_pupper_4_navigation"), "launch", "navigation.launch.py"])),

@@ -92,7 +92,8 @@ ros2 launch mini_pupper_4_mujoco maze.launch.py --show-args
 | `locomotion` | `rl` | `rl` (RL walker) or `stanford` (Stanford gait). |
 | `spawn` | `left_top` | Start pose; see `STARTS` in `course.py`. |
 | `spawn_pose` | empty | Start standing, or lying: `left`, `right`, `back`, `nose` or `midfall` (see `FALLEN_POSES` in `sim.py`). |
-| `odom` | `ground_truth` | Source of `odom -> base_link`; see below. |
+| `odom` | `ground_truth` | Source of `odom -> base_link`: `ground_truth` or `fused`; see below. |
+| `odom_scale` | empty | With `odom:=fused`: the gait's achieved / commanded speed; empty: the value measured in simulation. |
 | `nav` | `false` | Start SLAM Toolbox and Nav2. |
 | `nav_params` | depends on `locomotion` | Nav2 parameters file. |
 | `rviz` | `false` | Start RViz2 with Nav2. |
@@ -107,9 +108,20 @@ ros2 launch mini_pupper_4_mujoco maze.launch.py --show-args
 `config/nav2_stanford.yaml` for `stanford`.
 
 `odom:=ground_truth` publishes `odom -> base_link` from the simulator's true
-pose. Fused odometry from joint states and the IMU is not implemented yet. Any
-other value publishes no `odom -> base_link` transform, so SLAM and Nav2 have
-no robot pose.
+pose. `odom:=fused` estimates it the way the robot can: leg odometry from the
+walking command times a measured scale, and the gyro's turn rate, fused in an
+EKF. It starts the odometry layer of
+[`mini_pupper_4_bringup`](../mini_pupper_4_bringup/README.md), which must be in
+the same workspace. Use it with `imu_attitude:=filter` for an IMU like the
+robot's:
+
+```bash
+ros2 launch mini_pupper_4_mujoco maze.launch.py locomotion:=rl nav:=true \
+  odom:=fused imu_attitude:=filter gyro_noise:=0.003
+```
+
+Any other value publishes no `odom -> base_link` transform, so SLAM and Nav2
+have no robot pose.
 
 `imu_attitude:=filter` publishes the orientation the robot can estimate itself
 instead of the simulator's true one: roll and pitch from the complementary
@@ -215,7 +227,8 @@ the robot on the right. A bar along the bottom shows the elapsed time.
 ## Configure Nav2
 
 Each locomotion has its own parameters file, based on
-`mini_pupper_4_navigation/config/nav2.yaml`:
+`mini_pupper_4_navigation/config/nav2.yaml`. `mini_pupper_4_bringup`'s
+navigation layer uses the same files:
 
 - `config/nav2_rl_walker.yaml` for the RL walker;
 - `config/nav2_stanford.yaml` for the Stanford gait, with the same values and a
@@ -232,7 +245,9 @@ Pass another file with `nav_params:=/path/to/nav2.yaml`.
 
 ## Known limitations
 
-- Odometry is the simulator's true pose. Fused odometry is not implemented yet.
+- With `odom:=fused` the odometry alone drifts, most on the ridge, where the
+  RL walker moves much less than it is commanded; SLAM corrects the drift on
+  the map.
 - The robot often touches the walls in the 0.35 m passages.
 - The Stanford gait cannot climb the steps, so its goal is the foot of the
   steps.
