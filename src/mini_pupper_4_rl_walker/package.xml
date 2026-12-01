@@ -1,0 +1,22 @@
+<?xml version="1.0"?>
+<package format="3">
+  <name>mini_pupper_4_rl_walker</name>
+  <version>0.1.0</version>
+  <description>The RL walking and get-up policies for Mini Pupper 4 SKU2 as a ROS 2 locomotion node: cmd_vel in, joint targets out.</description>
+  <maintainer email="86786290+ugsfume@users.noreply.github.com">Kenneth LKH</maintainer>
+  <license>Apache-2.0</license>
+
+  <exec_depend>ament_index_python</exec_depend>
+  <exec_depend>geometry_msgs</exec_depend>
+  <exec_depend>mini_pupper_4_policies</exec_depend>
+  <exec_depend>python3-numpy</exec_depend>
+  <exec_depend>python3-serial</exec_depend>
+  <exec_depend>rclpy</exec_depend>
+  <exec_depend>sensor_msgs</exec_depend>
+  <exec_depend>std_msgs</exec_depend>
+  <exec_depend>trajectory_msgs</exec_depend>
+
+  <export>
+    <build_type>ament_python</build_type>
+  </export>
+</package>

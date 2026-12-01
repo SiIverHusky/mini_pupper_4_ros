@@ -16,6 +16,9 @@ no host ROS 2 installation is needed.
 | Control simulated walking | [Control package](src/mini_pupper_4_control/README.md) |
 | Configure LiDAR, SLAM, or Nav2 | [Navigation package](src/mini_pupper_4_navigation/README.md) |
 | Locate trained policy assets | [Policies package](src/mini_pupper_4_policies/README.md) |
+| Simulate the maze in MuJoCo | [MuJoCo package](src/mini_pupper_4_mujoco/README.md) |
+| Assemble the autonomy stack layer by layer | [Bringup package](src/mini_pupper_4_bringup/README.md) |
+| Run the robot's servo board from ROS 2 | [Driver package](src/mini_pupper_4_driver/README.md) |
 
 ## 1. Install the required tools
 
@@ -82,6 +85,10 @@ robot model and transforms. Press **Ctrl-C** in the launch terminal to stop.
 
 To make the robot walk, stop that launch and follow the
 [control quickstart](docs/quickstart_control_and_maze.md).
+
+To run the maze in MuJoCo instead, with the RL walker or the Stanford gait,
+SLAM Toolbox and Nav2, see
+[`mini_pupper_4_mujoco`](src/mini_pupper_4_mujoco/README.md).
 
 ## 5. Build after editing source
 

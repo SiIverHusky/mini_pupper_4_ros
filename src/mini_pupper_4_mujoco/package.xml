@@ -1,0 +1,33 @@
+<?xml version="1.0"?>
+<package format="3">
+  <name>mini_pupper_4_mujoco</name>
+  <version>0.1.0</version>
+  <description>Mini Pupper 4 SKU2 and the maze simulated in MuJoCo with the measured servo model, publishing the topics of the robot's drivers.</description>
+  <maintainer email="86786290+ugsfume@users.noreply.github.com">Kenneth LKH</maintainer>
+  <license>Apache-2.0</license>
+
+  <exec_depend>action_msgs</exec_depend>
+  <exec_depend>builtin_interfaces</exec_depend>
+  <exec_depend>geometry_msgs</exec_depend>
+  <exec_depend>launch</exec_depend>
+  <exec_depend>launch_ros</exec_depend>
+  <exec_depend>mini_pupper_4_control</exec_depend>
+  <exec_depend>mini_pupper_4_description</exec_depend>
+  <exec_depend>mini_pupper_4_navigation</exec_depend>
+  <exec_depend>mini_pupper_4_rl_walker</exec_depend>
+  <exec_depend>nav2_msgs</exec_depend>
+  <exec_depend>nav_msgs</exec_depend>
+  <exec_depend>python3-numpy</exec_depend>
+  <exec_depend>rclpy</exec_depend>
+  <exec_depend>robot_state_publisher</exec_depend>
+  <exec_depend>rosgraph_msgs</exec_depend>
+  <exec_depend>sensor_msgs</exec_depend>
+  <exec_depend>std_msgs</exec_depend>
+  <exec_depend>tf2_ros</exec_depend>
+  <exec_depend>trajectory_msgs</exec_depend>
+  <exec_depend>xacro</exec_depend>
+
+  <export>
+    <build_type>ament_python</build_type>
+  </export>
+</package>
