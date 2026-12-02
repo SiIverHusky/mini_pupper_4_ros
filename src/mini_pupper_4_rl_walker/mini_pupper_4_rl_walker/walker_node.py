@@ -14,6 +14,7 @@ seconds in one get-up, or a fall after ``getup_max`` get-ups); after giving up t
 robot holds its last targets. ``getup_max`` 0: the first fall ends walking.
 """
 import math
+import os
 from pathlib import Path
 
 import numpy as np
@@ -27,6 +28,7 @@ from std_msgs.msg import String
 from trajectory_msgs.msg import JointTrajectory, JointTrajectoryPoint
 
 from .getup import Locomotion, WALK
+from .walker import Walker, shape_turn
 
 JOINT_NAMES = [f"{leg}_{j}" for leg in ("front_right", "front_left", "back_right", "back_left")
                for j in ("hip_joint", "leg_upper_joint", "leg_lower_joint")]
@@ -47,6 +49,11 @@ class WalkerNode(Node):
         self.declare_parameter("getup_max", 10)
         self.declare_parameter("getup_phase_restart", 1.0)
         self.declare_parameter("command_timeout", 0.5)
+        # On the robot a turn on the spot at 0.6 rad/s right after walking forward often does not start (the policy
+        # stands still). turn_wz (rad/s): a turn on the spot is sent at least this fast (up to 1.2); 0: as commanded.
+        # turn_creep (m/s): a slight forward speed added to a turn on the spot; 0: off.
+        self.declare_parameter("turn_wz", 0.0)
+        self.declare_parameter("turn_creep", 0.0)
         self.declare_parameter("trajectory_topic", "/joint_trajectory_controller/joint_trajectory")
         gp = lambda n: self.get_parameter(n).value  # noqa: E731
         self.loco = Locomotion(gp("policy_dir"), gp("getup_policy_dir"), timeout_s=float(gp("getup_timeout")),
@@ -54,7 +61,10 @@ class WalkerNode(Node):
                                log=lambda s: self.get_logger().info(s))
         self.walker = self.loco.walker
         self.timeout = float(self.get_parameter("command_timeout").value)
+        self.turn_creep = float(self.get_parameter("turn_creep").value)
+        self.turn_wz = float(self.get_parameter("turn_wz").value)
         self.cmd = np.zeros(3)
+        self.spin = False
         self.cmd_time = None
         self.gyro = None
         self.up = None
@@ -66,8 +76,12 @@ class WalkerNode(Node):
         self.create_subscription(JointState, "joint_states", self.on_joints, 50)
         self.create_subscription(Imu, "imu/data", self.on_imu, 20)
         self.timer = self.create_timer(0.02, self.tick)
+        if self.turn_wz:
+            self.get_logger().info(f"turn on the spot at {self.turn_wz:g} rad/s or faster")
+        if self.turn_creep:
+            self.get_logger().info(f"turn creep {self.turn_creep:g} m/s added to pure turn commands")
         self.get_logger().info(f"RL walker ready: {self.get_parameter('policy_dir').value}; send geometry_msgs/Twist "
-                               "to cmd_vel (limits 0.12 m/s, 0.08 m/s sideways, 0.6 rad/s)")
+                               "to cmd_vel (limits 0.12 m/s, 0.08 m/s sideways, 0.6 rad/s; 1.2 rad/s on the spot)")
 
     def on_cmd(self, msg: Twist):
         if self.loco.mode != WALK:          # fallen or getting up: commands are ignored
@@ -76,7 +90,8 @@ class WalkerNode(Node):
         if not all(math.isfinite(v) for v in vals):
             self.cmd[:] = 0
             return
-        self.cmd[:] = vals
+        self.cmd[:] = shape_turn(vals, self.turn_wz, self.turn_creep)
+        self.spin = Walker.is_spin(vals)        # decided before the creep, so the creep keeps the faster turn
         self.cmd_time = self.get_clock().now()
 
     def on_joints(self, msg: JointState):
@@ -102,7 +117,7 @@ class WalkerNode(Node):
         now = self.get_clock().now()
         if self.loco.mode != WALK or self.cmd_time is None or now - self.cmd_time > Duration(seconds=self.timeout):
             self.cmd[:] = 0
-        q = self.loco.step(self.gyro, -self.up, self.cmd, now.nanoseconds * 1e-9)
+        q = self.loco.step(self.gyro, -self.up, self.cmd, now.nanoseconds * 1e-9, spin=self.spin)
         state = self.loco.state()
         self.pub_state.publish(String(data=state))
         if state != self.last_state:
@@ -123,6 +138,13 @@ class WalkerNode(Node):
 def main():
     rclpy.init()
     node = WalkerNode()
+    prio = int(node.declare_parameter("rt_priority", 0).value)     # on the robot: the policy must keep its 50 Hz
+    if prio > 0:
+        try:
+            os.sched_setscheduler(0, os.SCHED_FIFO, os.sched_param(prio))
+            node.get_logger().info(f"real-time priority {prio} (SCHED_FIFO)")
+        except (PermissionError, OSError) as exc:
+            node.get_logger().warn(f"NO real-time priority ({exc}): set an rtprio limit for this user and log in again")
     try:
         rclpy.spin(node)
     except KeyboardInterrupt:

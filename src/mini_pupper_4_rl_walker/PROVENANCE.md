@@ -18,12 +18,10 @@ The policy arithmetic, the observation assembly, the observation history, the
 joint velocity filter and the action decoder are `mp4_rl.common.policy` and
 `mp4_rl.common.policy_file` from the same `mini_pupper_4_rl` commit, used from
 the installed `mp4_rl` Python package. The fall detector, the tilt filter, the
-get-up phase clock and the switching rules and constants in `getup.py` are
-`mp4_rl.deploy.runner` from the same commit, imported, not copied. The
-calibration contract is loaded from
-[mini_pupper_4_sim](https://github.com/mangdangroboticsclub/mini_pupper_4_sim)
-at tag `v0.2.0` (Apache-2.0), installed as the `mp4_sim` Python package.
-Neither is copied into this package.
+get-up phase clock and the switching rules and constants in `getup.py`, and
+the loading and pairing of each policy folder's calibration file, are
+`mp4_rl.deploy.runner` from the same commit, imported, not copied. Neither is
+copied into this package.
 
 ## Comparison test
 
