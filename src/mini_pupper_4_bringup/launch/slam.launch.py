@@ -1,8 +1,9 @@
 # SPDX-License-Identifier: Apache-2.0
 """Layer 6: mapping. slam_toolbox builds the map from the scans and keeps the robot's place on it (map -> odom),
-correcting the odometry's drift. The settings for narrow passages (mini_pupper_4_mujoco/config/slam_maze.yaml: walls
-from 0.02 m, 2.5 cm cells) are used on the robot and with the RL walker in simulation; the classic gait in simulation
-keeps mini_pupper_4_navigation's defaults, as maze.launch.py does.
+correcting the odometry's drift. In simulation the RL walker uses the settings for narrow passages
+(mini_pupper_4_mujoco/config/slam_maze.yaml: walls from 0.02 m, 2.5 cm cells) and the classic gait keeps
+mini_pupper_4_navigation's defaults, as maze.launch.py does. The robot uses config/slam_robot.yaml: the same settings
+with a wider scan-matching window.
 
     ros2 launch mini_pupper_4_bringup slam.launch.py gait:=rl
 """
@@ -17,7 +18,9 @@ from mini_pupper_4_bringup.mode import use_sim_time
 
 def layer(context):
     args = {"start_lidar": "false", "use_sim_time": str(use_sim_time()).lower()}
-    if not use_sim_time() or Lc("gait").perform(context) != "classic":
+    if not use_sim_time():
+        args["slam_params_file"] = PathJoinSubstitution([FindPackageShare("mini_pupper_4_bringup"), "config", "slam_robot.yaml"])
+    elif Lc("gait").perform(context) != "classic":
         args["slam_params_file"] = PathJoinSubstitution([FindPackageShare("mini_pupper_4_mujoco"), "config", "slam_maze.yaml"])
     return [IncludeLaunchDescription(
         PythonLaunchDescriptionSource(PathJoinSubstitution(

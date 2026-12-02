@@ -4,7 +4,8 @@ The launch files, the Python modules, the scripts and `config/ekf.yaml` in
 this package are new workshop code under the Apache-2.0 license in `LICENSE`.
 The robot's Nav2 files `config/nav2_*_robot*.yaml` are
 `mini_pupper_4_mujoco`'s Nav2 parameters files with the changes listed at the
-top of each.
+top of each, and `config/slam_robot.yaml` is its `config/slam_maze.yaml` with
+one value changed, noted at the top of the file.
 
 They start nodes and use configuration files from other packages, which are
 not copied here:

@@ -186,7 +186,10 @@ layers are the same as in simulation, with these differences:
   tree (at 20 ms the busy Pi missed it and every recovery failed at once).
   `config/nav2_rl_robot_slopes.yaml` is for a course with slopes: it never
   turns on the spot.
-- SLAM uses `mini_pupper_4_mujoco`'s `config/slam_maze.yaml` for both gaits.
+- SLAM uses this package's `config/slam_robot.yaml` for both gaits: the
+  simulation's `slam_maze.yaml` with SLAM Toolbox's default scan-matching
+  window, 0.5 m. On steps the walked odometry over-counts, and the 0.2 m window
+  let the map drift 0.3 m.
 
 `stack.launch.py` with `MP4_MODE=robot` starts the robot layer with
 `arm_on_request:=true`: every layer comes up with the legs idle, and the legs
@@ -282,6 +285,7 @@ python3 $S/turn_test.py turns.json after_walk
 - `config/ekf.yaml`: the EKF's parameters.
 - `config/nav2_rl_robot.yaml`, `config/nav2_rl_robot_slopes.yaml`,
   `config/nav2_classic_robot.yaml`: Nav2 on the robot.
+- `config/slam_robot.yaml`: SLAM Toolbox on the robot.
 
 In simulation the Nav2 parameters files are `mini_pupper_4_mujoco`'s
 `config/nav2_rl_walker.yaml` and `config/nav2_stanford.yaml`. The SLAM settings
