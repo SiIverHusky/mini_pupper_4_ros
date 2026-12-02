@@ -39,6 +39,9 @@ copied.
 `mini_pupper_4_navigation/config/nav2.yaml` in this repository. Changed values
 are commented in each file.
 
+`config/slam_maze.yaml` is `mini_pupper_4_navigation/config/slam_toolbox.yaml`
+in this repository with four values changed, listed at the top of the file.
+
 `config/navigate_to_pose.xml` and `config/navigate_through_poses.xml` are
 adapted from Nav2's (Jazzy) `navigate_to_pose_w_replanning_and_recovery.xml`
 and `navigate_through_poses_w_replanning_and_recovery.xml` in the

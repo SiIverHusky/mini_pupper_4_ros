@@ -105,6 +105,7 @@ ros2 launch mini_pupper_4_mujoco maze.launch.py --show-args
 | `odom_scale` | empty | With `odom:=fused`: the gait's achieved / commanded speed; empty: the value measured in simulation. |
 | `nav` | `false` | Start SLAM Toolbox and Nav2. |
 | `nav_params` | depends on `locomotion` | Nav2 parameters file. |
+| `slam_params` | depends on `locomotion` | SLAM Toolbox parameters file. |
 | `rviz` | `false` | Start RViz2 with Nav2. |
 | `real_time_factor` | `1.0` | Target ratio of simulated to wall-clock time. |
 | `record` | empty | Save the robot's state to this `.npz` path for a video. |
@@ -117,7 +118,9 @@ ros2 launch mini_pupper_4_mujoco maze.launch.py --show-args
 | `turn_wz` | `0.0` | The slowest turn on the spot the RL walker sends, rad/s (the robot uses `1.0`); `0`: as commanded. |
 
 `nav_params` defaults to `config/nav2_rl_walker.yaml` for `rl` and to
-`config/nav2_stanford.yaml` for `stanford`.
+`config/nav2_stanford.yaml` for `stanford`. `slam_params` defaults to
+`config/slam_maze.yaml` for `rl` and to `mini_pupper_4_navigation`'s
+`config/slam_toolbox.yaml` for `stanford`.
 
 `odom:=ground_truth` publishes `odom -> base_link` from the simulator's true
 pose. `odom:=fused` estimates it the way the robot can: leg odometry from the
@@ -285,9 +288,28 @@ navigation layer uses the same files:
 - `config/nav2_stanford.yaml` for the Stanford gait, with the same values and a
   behaviour tree for routes.
 
-Both use Regulated Pure Pursuit without turning in place and with a minimum
-speed of 0.08 m/s: on the ridge's 29-degree far slope the RL walker can neither
-turn in place nor walk slower. The behaviour trees `config/navigate_to_pose.xml`
+Both use Regulated Pure Pursuit with a minimum speed of 0.08 m/s: on the
+ridge's 29-degree far slope the RL walker cannot walk slower. The RL walker's
+file keeps it off walls:
+
+- a heading error above 0.3 rad is turned on the spot at 0.6 rad/s first: a
+  tight forward arc beside a wall is held by the forward stop box, a turn on
+  the spot is not;
+- plans keep the body's centre 0.06 m from every wall and wall end, on 2.5 cm
+  cells, and prefer the middle of a passage;
+- the collision monitor stops motion toward a wall only (the forward box is the
+  body's width, 3 cm past the nose) and never stops a turn on the spot;
+- a robot held for 10 s gets its recovery, and a goal counts as reached within
+  0.10 m.
+
+It goes with `config/slam_maze.yaml`: SLAM Toolbox with walls seen from 0.02 m
+(the LD06's own minimum), 2.5 cm cells and a narrower scan-matching search, so
+the map pose stays within a few centimetres in 0.35 m passages. In simulation
+these settings reach the platform from `left_top` and `left_bottom_north`, and
+the targets of the flat layouts, including starts against a wall.
+
+The Stanford gait's file follows routes and never turns on the spot; its stop
+boxes reach 0.04 m to each side. The behaviour trees `config/navigate_to_pose.xml`
 and `config/navigate_through_poses.xml` run the recoveries for every failure,
 never spin, and back up 0.08 m at 0.08 m/s. Comments in each file give the
 reason for each changed value.
@@ -299,12 +321,13 @@ Pass another file with `nav_params:=/path/to/nav2.yaml`.
 - With `odom:=fused` the odometry alone drifts, most on the ridge, where the
   RL walker moves much less than it is commanded; SLAM corrects the drift on
   the map.
-- The robot often touches the walls in the 0.35 m passages.
+- The robot can still touch the walls when it turns on the spot in a dead end
+  of a 0.30 m passage.
 - The Stanford gait cannot climb the steps, so its goal is the foot of the
   steps.
-- A push that does not knock the robot over can leave it facing a wall. With
-  the RL walker's Nav2 parameters, which never turn in place, Nav2 often does
-  not get it free.
+- The RL walker's Nav2 file turns on the spot, which the walker cannot do on
+  the ridge's far slope; there it can stand for several seconds before Nav2
+  gets it walking again.
 - The LiDAR has no collision shape: a robot lying on its back rests on its
   body, not on the LiDAR as the real robot does.
 
@@ -322,7 +345,7 @@ Pass another file with `nav_params:=/path/to/nav2.yaml`.
 - `mini_pupper_4_mujoco/render_run.py`: video rendering of a recorded run.
 - `mini_pupper_4_mujoco/scoring.py`: targets, standing still and wall force,
   without ROS.
-- `config/`: Nav2 parameters and behaviour trees.
+- `config/`: Nav2 and SLAM Toolbox parameters and behaviour trees.
 - `test/test_layouts.py`: checks of the layouts and the wall force, without ROS
   (`python3 -m pytest test/test_layouts.py`).
 - `urdf/mini_pupper_4.urdf.xacro`: the SKU2 description with `lidar_link` and

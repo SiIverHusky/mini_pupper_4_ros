@@ -24,6 +24,10 @@ def generate_launch_description():
     # The Nav2 parameters follow the locomotion unless nav_params is given.
     default_nav_params = PathJoinSubstitution([share, "config", PythonExpression(
         ["'nav2_stanford.yaml' if '", lc("locomotion"), "' == 'stanford' else 'nav2_rl_walker.yaml'"])])
+    # The RL walker's Nav2 settings go with the SLAM settings for narrow passages; the Stanford gait keeps the defaults.
+    default_slam_params = PythonExpression(
+        ["'", PathJoinSubstitution([FindPackageShare("mini_pupper_4_navigation"), "config", "slam_toolbox.yaml"]),
+         "' if '", lc("locomotion"), "' == 'stanford' else '", PathJoinSubstitution([share, "config", "slam_maze.yaml"]), "'"])
     return LaunchDescription([
         DeclareLaunchArgument("locomotion", default_value="rl", description="rl (the RL walker) or stanford"),
         DeclareLaunchArgument("layout", default_value="maze",
@@ -59,6 +63,9 @@ def generate_launch_description():
         DeclareLaunchArgument("nav_params", default_value=default_nav_params,
                               description="Nav2 parameters file (default: config/nav2_rl_walker.yaml for rl, "
                                           "config/nav2_stanford.yaml for stanford)"),
+        DeclareLaunchArgument("slam_params", default_value=default_slam_params,
+                              description="SLAM Toolbox parameters file (default: config/slam_maze.yaml for rl, "
+                                          "mini_pupper_4_navigation's slam_toolbox.yaml for stanford)"),
         DeclareLaunchArgument("rviz", default_value="false", description="start RViz2 (with nav:=true)"),
         DeclareLaunchArgument("real_time_factor", default_value="1.0",
                               description="target ratio of simulated to wall-clock time"),
@@ -96,6 +103,6 @@ def generate_launch_description():
             PythonLaunchDescriptionSource(PathJoinSubstitution(
                 [FindPackageShare("mini_pupper_4_navigation"), "launch", "navigation.launch.py"])),
             launch_arguments={"start_lidar": "false", "use_sim_time": "true", "rviz": lc("rviz"),
-                              "params_file": lc("nav_params")}.items(),
+                              "params_file": lc("nav_params"), "slam_params_file": lc("slam_params")}.items(),
             condition=IfCondition(lc("nav"))),
     ])
