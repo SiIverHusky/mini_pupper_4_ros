@@ -21,6 +21,7 @@ from trajectory_msgs.msg import JointTrajectory
 from .mode import use_sim_time
 
 LISTEN_S = 3.0
+FRAME_S = 10.0
 # layer -> (topic, type, minimum rate in Hz, hint)
 TOPICS = {
     "sim": [("/clock", Clock, 100, "the simulator isn't running: start sim.launch.py"),
@@ -77,7 +78,9 @@ class Check(Node):
         return {t: counts[t] / max(elapsed, 1e-3) for t in counts}
 
     def frame(self, parent, child):
-        end = time.monotonic() + LISTEN_S
+        # A new node first has to find the transform publishers: on a busy machine that alone can take more than 3 s.
+        # A frame that exists passes as soon as it arrives, so the longer wait costs time only when a frame is missing.
+        end = time.monotonic() + FRAME_S
         while time.monotonic() < end:
             if self.tf.can_transform(parent, child, Time()):
                 return True

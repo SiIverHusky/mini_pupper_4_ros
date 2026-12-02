@@ -20,8 +20,8 @@ def layer(context):
     scale = context.perform_substitution(Lc("scale")) or str(SCALE[gait])
     params = {"use_sim_time": use_sim_time()}
     if mode() == "sim":                    # start at the simulator's spawn point, so the map lines up with the course
-        from mini_pupper_4_mujoco.course import STARTS
-        x, y, yaw = STARTS[context.perform_substitution(Lc("spawn"))]
+        from mini_pupper_4_mujoco.course import get_start
+        x, y, yaw = get_start(context.perform_substitution(Lc("layout")), context.perform_substitution(Lc("spawn")))
         params["initial_state"] = [x, y, 0.0, 0.0, 0.0, yaw] + [0.0] * 9
     return [
         Node(package="mini_pupper_4_bringup", executable="odometry", output="screen",
@@ -38,5 +38,6 @@ def generate_launch_description():
         DeclareLaunchArgument("gait", default_value="rl", description="rl or classic"),
         DeclareLaunchArgument("scale", default_value="", description="this robot's measured scale (empty: the default)"),
         DeclareLaunchArgument("spawn", default_value="left_top", description="simulation: the start area"),
+        DeclareLaunchArgument("layout", default_value="maze", description="simulation: the layout the start is in"),
         OpaqueFunction(function=layer),
     ])

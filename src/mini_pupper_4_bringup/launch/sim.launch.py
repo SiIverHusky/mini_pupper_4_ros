@@ -15,8 +15,11 @@ from launch_ros.parameter_descriptions import ParameterValue
 def generate_launch_description():
     return LaunchDescription([
         DeclareLaunchArgument("spawn", default_value="left_top", description="start area: left_top or left_bottom_north"),
+        DeclareLaunchArgument("layout", default_value="maze",
+                              description="maze, or a flat layout of walls: maze_walls, u_maze, grid35, grid30"),
         DeclareLaunchArgument("real_time_factor", default_value="1.0", description="below 1 on a slow laptop"),
         Node(package="mini_pupper_4_mujoco", executable="bridge", output="screen",
-             parameters=[{"spawn": Lc("spawn"), "lidar_range_min": 0.02, "imu_attitude": "filter", "gyro_noise": 0.003,
+             parameters=[{"spawn": Lc("spawn"), "layout": ParameterValue(Lc("layout"), value_type=str),
+                          "lidar_range_min": 0.02, "imu_attitude": "filter", "gyro_noise": 0.003,
                           "real_time_factor": ParameterValue(Lc("real_time_factor"), value_type=float)}]),
     ])

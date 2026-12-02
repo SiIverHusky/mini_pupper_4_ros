@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 """RViz: the robot, the scan, the map, the plan. Start it first and watch each layer appear. Send a goal with the
-"2D Goal Pose" button (map frame)."""
+"Nav2 Goal" button (map frame)."""
 import os
 
 from launch import LaunchDescription

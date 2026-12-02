@@ -3,8 +3,9 @@
 
 The gaits are open loop: they step at the speed they are told. So the speed the robot makes is estimated from the command the
 gait executes (clipped and timed out as the gait does), times a measured scale per gait, and published as `odom/raw`.
-The heading comes from the gyro: `imu/gyro` carries its yaw rate, set to zero while the body is tipped over, when a
-2D estimate's yaw would be meaningless. An EKF (robot_localization) fuses the two into `/odom` and `odom` -> `base_link`.
+The heading comes from the gyro: `imu/gyro` carries its turn rate about the vertical (the gyro along the world's "up", from
+the IMU's orientation), which stays right while the robot is tipped over or getting up. An EKF (robot_localization) fuses
+the two into `/odom` and `odom` -> `base_link`.
 """
 import math
 
@@ -30,7 +31,6 @@ class LegOdometry(Node):
         self.timeout = GAITS[gait]["timeout"]
         self.scale_x = float(self.declare_parameter("scale_x", 1.0).value)
         self.scale_y = float(self.declare_parameter("scale_y", 1.0).value)
-        self.max_tilt = math.radians(float(self.declare_parameter("max_tilt_deg", 30.0).value))
         self.var_v = float(self.declare_parameter("speed_variance", 0.0004).value)
         self.cmd = (0.0, 0.0)
         self.cmd_t = None
@@ -59,15 +59,16 @@ class LegOdometry(Node):
 
     def on_imu(self, m):
         q = m.orientation
-        up_z = 1 - 2 * (q.x * q.x + q.y * q.y)               # the body's z axis, seen in the world: 1 when level
-        tipped = math.acos(max(-1.0, min(1.0, up_z))) > self.max_tilt
+        # The world's "up" seen in the body frame (third row of the body-to-world rotation): the gyro along it is the turn
+        # rate about the vertical, valid at any tilt; the body's own z axis tips over with the robot
+        up = (2 * (q.x * q.z - q.w * q.y), 2 * (q.y * q.z + q.w * q.x), 1 - 2 * (q.x * q.x + q.y * q.y))
+        w = m.angular_velocity
         g = Imu()
         g.header = m.header
+        g.header.frame_id = "base_link"                       # the yaw rate below is already about the vertical
         g.orientation_covariance[0] = -1.0                    # no orientation in this message
         g.linear_acceleration_covariance[0] = -1.0
-        g.angular_velocity = m.angular_velocity
-        if tipped or self.state in ("fallen", "getting_up"):
-            g.angular_velocity.x = g.angular_velocity.y = g.angular_velocity.z = 0.0
+        g.angular_velocity.z = w.x * up[0] + w.y * up[1] + w.z * up[2]
         g.angular_velocity_covariance = [1e-4, 0.0, 0.0, 0.0, 1e-4, 0.0, 0.0, 0.0, 1e-4]
         self.pub_gyro.publish(g)
 

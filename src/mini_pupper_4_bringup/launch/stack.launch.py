@@ -2,6 +2,10 @@
 """The whole stack in one file: every layer, in order. This is the answer to the starter file.
 
     ros2 launch mini_pupper_4_bringup stack.launch.py gait:=rl          # or gait:=classic
+
+On the robot (MP4_MODE=robot) the legs stay idle until the stack is up and you call
+    ros2 service call /mp4_driver/arm std_srvs/srv/Trigger
+policies:=FOLDER is this robot's policy folder (its calibration), scale:=X its measured odometry scale.
 """
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription
@@ -19,18 +23,30 @@ def layer(name, **args):
 
 
 def generate_launch_description():
-    gait, spawn = Lc("gait"), Lc("spawn")
+    gait, spawn, policies = Lc("gait"), Lc("spawn"), Lc("policies")
     return LaunchDescription([
         DeclareLaunchArgument("gait", default_value="rl", description="rl or classic"),
         DeclareLaunchArgument("spawn", default_value="left_top", description="simulation: the start area"),
+        DeclareLaunchArgument("policies", default_value="", description="robot: this robot's policy folder"),
         DeclareLaunchArgument("rviz", default_value="true" if mode() == "sim" else "false"),
-        layer("sim", spawn=spawn) if mode() == "sim" else layer("robot"),
+        DeclareLaunchArgument("scale", default_value="", description="robot: its measured odometry scale"),
+        DeclareLaunchArgument("nav_params", default_value="", description="a Nav2 parameters file instead of the gait's"),
+        DeclareLaunchArgument("port", default_value="/dev/ttyAMA0", description="robot: the servo board's serial port"),
+        DeclareLaunchArgument("lidar", default_value="true", description="robot: also start the lidar"),
+        DeclareLaunchArgument("servo_mode", default_value="pwm", description="robot: pwm or current (the servos' control mode)"),
+        DeclareLaunchArgument("turn_wz", default_value="0.0" if mode() == "sim" else "1.0",
+                              description="the slowest turn on the spot (rad/s) the RL walker sends (0: as commanded)"),
+        DeclareLaunchArgument("turn_creep", default_value="0.0",
+                              description="forward speed (m/s) the RL walker adds to a turn on the spot (0: none)"),
+        layer("sim", spawn=spawn) if mode() == "sim" else layer(
+            "robot", policies=policies, arm_on_request="true", port=Lc("port"), lidar=Lc("lidar"),
+            servo_mode=Lc("servo_mode")),
         layer("description"),
         layer("perception"),
-        layer("locomotion", gait=gait),
-        layer("odometry", gait=gait, spawn=spawn),
-        layer("slam"),
-        layer("navigation", gait=gait),
+        layer("locomotion", gait=gait, policies=policies, turn_creep=Lc("turn_creep"), turn_wz=Lc("turn_wz")),
+        layer("odometry", gait=gait, spawn=spawn, scale=Lc("scale")),
+        layer("slam", gait=gait),
+        layer("navigation", gait=gait, params_file=Lc("nav_params")),
         IncludeLaunchDescription(PythonLaunchDescriptionSource(PathJoinSubstitution(
             [FindPackageShare("mini_pupper_4_bringup"), "launch", "rviz.launch.py"])), condition=IfCondition(Lc("rviz"))),
     ])
