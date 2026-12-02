@@ -11,6 +11,7 @@ setup(
         ("share/" + package, ["package.xml"]),
         ("share/" + package + "/config", glob("config/*")),
         ("share/" + package + "/launch", glob("launch/*.py")),
+        ("share/" + package + "/scripts", glob("scripts/*")),
     ],
     install_requires=["setuptools"],
     zip_safe=True,

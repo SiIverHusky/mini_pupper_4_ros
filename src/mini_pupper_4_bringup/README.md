@@ -187,6 +187,71 @@ layers are the same as in simulation, with these differences:
 `arm_on_request:=true`: every layer comes up with the legs idle, and the legs
 arm only when you call `/mp4_driver/arm`.
 
+## Start the robot with one command
+
+`scripts/` holds a start for the robot that runs every check before the legs
+move. Install the workspace on the Pi once, from a clone of this repository,
+then log out and in:
+
+```bash
+DOMAIN=21 bash src/mini_pupper_4_bringup/scripts/install_robot.sh
+```
+
+`install_robot.sh` installs ROS 2 packages and the `mp4-sim` and `mp4-rl` Python
+packages (without MuJoCo or PyTorch), builds the workspace in `~/ros2_ws`, gives
+your user a real-time priority limit, turns Ubuntu's automatic updates off (an
+upgrade during a walk can starve the driver; `KEEP_UPDATES=1` leaves them on)
+and saves the robot's ROS domain in `~/.mp4_env`. Give each robot its own
+domain, and set the same one on the laptop that runs RViz2.
+
+Put the robot on the floor, then, inside `tmux` on the Pi:
+
+```bash
+S=$(ros2 pkg prefix mini_pupper_4_bringup)/share/mini_pupper_4_bringup/scripts
+bash $S/start_robot.sh                            # goals typed in, or clicked in RViz2
+GOALS="0.5,0 0.5,0.5,90" bash $S/start_robot.sh   # goals x,y[,heading deg] in turn
+```
+
+The start:
+
+1. refuses an unset ROS domain, a servo or LiDAR port that something else
+   holds, and a locomotion node that is already running;
+2. starts `stack.launch.py` with the legs idle (the servo board holds the
+   stand), records a `ros2 bag`, and waits for the driver's report and for
+   Nav2. It stops if the driver would refuse to arm (for example another
+   robot's calibration: export this robot's policies and pass
+   `POLICIES=folder`) or if the driver or the walker has no real-time priority;
+3. asks for one Enter ("hands off"), arms the legs and checks that the driver
+   streams;
+4. sends each goal in the map's frame, which starts at the robot's start pose
+   (x ahead, y to the left, metres), with a 180 s timeout, and checks the driver
+   after each;
+5. at the end stops the driver gracefully and saves the map.
+
+Ctrl-C cancels the goal and turns the servos off; the robot then stays limp
+until you press Enter, and the servo board stands it up about 2 s later. Keep
+an e-stop open in a second terminal (every Enter turns the servos off), and
+use `cancel_goal.sh` to give up one goal without ending the start:
+
+```bash
+python3 $S/estop.py
+bash $S/cancel_goal.sh
+```
+
+The logs of each start, the bag, the goals' results and the map are in
+`~/mp4_runs/start_<date>_<time>/`. The start's settings are environment
+variables, listed at the top of `start_robot.sh`: for example `NAV=slopes` for
+a course with slopes, `SCALE` for the robot's odometry scale, `SERVO_MODE`,
+`TURN_WZ`.
+
+`turn_test.py` checks the turns on the spot of an armed robot without Nav2:
+run it in another terminal while the start waits for a goal, with
+`TURN_WZ=0` given to the start so the rates are as sent:
+
+```bash
+python3 $S/turn_test.py turns.json after_walk
+```
+
 ## Known limitations
 
 - The classic gait often stops on the mound when it is given a single goal
@@ -206,6 +271,9 @@ arm only when you call `/mp4_driver/arm`.
 - `mini_pupper_4_bringup/check.py`: the `check` tool.
 - `mini_pupper_4_bringup/odometry_node.py`: the `odometry` node.
 - `mini_pupper_4_bringup/mode.py`: `MP4_MODE` and the gait names.
+- `scripts/`: the robot's one-command start (`start_robot.sh`,
+  `start_robot_lib.sh`), `install_robot.sh`, `estop.py`, `cancel_goal.sh`,
+  `turn_test.py` and `count_publishers.py`.
 - `config/ekf.yaml`: the EKF's parameters.
 - `config/nav2_rl_robot.yaml`, `config/nav2_rl_robot_slopes.yaml`,
   `config/nav2_classic_robot.yaml`: Nav2 on the robot.

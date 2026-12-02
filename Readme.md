@@ -19,6 +19,7 @@ no host ROS 2 installation is needed.
 | Simulate the maze in MuJoCo | [MuJoCo package](src/mini_pupper_4_mujoco/README.md) |
 | Assemble the autonomy stack layer by layer | [Bringup package](src/mini_pupper_4_bringup/README.md) |
 | Run the robot's servo board from ROS 2 | [Driver package](src/mini_pupper_4_driver/README.md) |
+| Walk the robot on Nav2 goals with one command | [Robot start](src/mini_pupper_4_bringup/README.md#start-the-robot-with-one-command) |
 
 ## 1. Install the required tools
 

@@ -1,0 +1,110 @@
+# SPDX-License-Identifier: Apache-2.0
+# Helpers for start_robot.sh (sourced, not run). The caller calls begin first.
+# On any exit: an e-stop (if anything was armed) and a stop of every process it started, by their PIDs. Every run's
+# logs stay in its own folder under MP4_RUNS.
+HERE=${HERE:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)}
+PORT=${PORT:-/dev/ttyAMA0}
+LIDAR_PORT=${LIDAR_PORT:-/dev/ttyAMA2}
+MP4_WS=${MP4_WS:-~/ros2_ws}
+MP4_RUNS=${MP4_RUNS:-~/mp4_runs}
+# This robot's own policy export (walker/, getup/, each with the robot's calibration file); empty: the packaged policies.
+POLICIES=${POLICIES:-}
+# Services of the robot's own software that open the servo port; none may run during a start.
+PORT_SERVICES=${PORT_SERVICES:-mp4-robot pi-announce}
+PIDS=()
+ARMED_ONCE=0
+RESULT=FAIL
+
+say()  { echo "[$(date +%H:%M:%S)] $*"; }
+fail() { say "FAIL: $*"; exit 1; }
+ok()   { say "ok    $*"; }
+pause() { local a; read -r -p "$1 (Enter) " a </dev/tty || true; }
+
+begin() {   # make the run folder, log everything into it, source ROS
+  OUT=$MP4_RUNS/start_$(date +%Y%m%d_%H%M%S); mkdir -p "$OUT"
+  # tee ignores Ctrl-C: it is in the terminal's foreground group, and if it died the cleanup below would die on its first
+  # write (SIGPIPE) before stopping the nodes
+  exec > >(trap '' INT; exec tee "$OUT/console.log") 2>&1
+  trap finish EXIT
+  trap 'say "interrupted"; exit 130' INT TERM HUP      # HUP: the ssh session dropped (run the start inside tmux)
+  export MP4_MODE=robot
+  # the robot's own settings (written by install_robot.sh with DOMAIN=): the ROS domain, the middleware, the discovery
+  case "${ROS_DOMAIN_ID:-}" in ""|0) [ -f ~/.mp4_env ] && { set +u; . ~/.mp4_env; set -u; say "settings from ~/.mp4_env (ROS domain ${ROS_DOMAIN_ID:-?})"; };; esac
+  case "${ROS_DOMAIN_ID:-}" in
+    ""|0) fail "ROS_DOMAIN_ID is '${ROS_DOMAIN_ID:-unset}': give each robot its own domain (export ROS_DOMAIN_ID=NN, the same on the laptop), so no other robot hears its commands";;
+  esac
+  set +u; source "$MP4_WS/install/setup.bash"; set -u     # ROS setup files use unset variables
+  say "start on $(hostname); logs in $OUT"
+  env | grep -E '^(ROS_|RMW_)' | sort > "$OUT/ros_env.txt"
+  say "policies: ${POLICIES:-<the packaged policies>}"
+}
+
+start_bg() {   # LABEL COMMAND...: run in the background, output to OUT/LABEL.log
+  local label=$1; shift
+  # A background job of a script starts with SIGINT ignored, and exec keeps that: reset it, so SIGINT stops the job
+  # the way Ctrl-C would (ros2 launch then shuts its nodes down; the driver turns the servos off).
+  # setsid: its own process group, so stop_pids reaches every node the launch started, not only the launch itself
+  setsid python3 -c 'import os, signal, sys; signal.signal(signal.SIGINT, signal.SIG_DFL); os.execvp(sys.argv[1], sys.argv[1:])' \
+    "$@" > "$OUT/$label.log" 2>&1 &
+  PIDS+=("$!"); LAST_PID=$!
+  say "started $label (pid $!)"
+}
+running() { local st; st=$(ps -o stat= -p "$1" 2>/dev/null) && [ "${st:0:1}" != Z ]; }   # a zombie has exited
+stop_pids() {  # PID...: SIGINT, then SIGTERM, then SIGKILL, waiting on these PIDs only
+  local p alive i sig ps=()
+  for p in "$@"; do [ -n "$p" ] && ps+=("$p"); done
+  [ ${#ps[@]} -eq 0 ] && return 0
+  for sig in INT TERM KILL; do
+    for p in "${ps[@]}"; do kill -$sig -- "-$p" 2>/dev/null || kill -$sig "$p" 2>/dev/null; done
+    for i in $(seq 1 40); do
+      alive=0; for p in "${ps[@]}"; do running "$p" && alive=1; done
+      [ $alive = 0 ] && return 0
+      sleep 0.25
+    done
+  done
+}
+stop_all() { stop_pids "${PIDS[@]}"; PIDS=(); }
+estop() { python3 "$HERE/estop.py" --now >> "$OUT/estop.log" 2>&1 && say "e-stop sent" || say "e-stop: no driver listening"; }
+
+finish() {
+  local code=$?
+  trap - EXIT INT TERM
+  trap '' PIPE                 # never die half-way through the cleanup
+  if [ "$ARMED_ONCE" = 1 ]; then
+    estop
+    # "limp" only if the driver says so (its log); else stop everything now: the servos then go limp as the driver exits
+    local i limp=0
+    for i in 1 2 3 4 5 6 7 8; do grep -q "e-stop\|driver stopped" "$LOG" 2>/dev/null && { limp=1; break; }; sleep 0.25; done
+    [ $limp = 1 ] || { say "the driver did not confirm the e-stop: stopping everything NOW (the robot goes limp, then the board stands it up about 2 s later)"; stop_all; }
+    trap '' INT              # a second Ctrl-C must not skip the cleanup below
+    # the driver keeps the robot limp while it runs; when it stops, the board stands the robot up by itself about 2 s later
+    { read -r -t 600 -p "[$(date +%H:%M:%S)] The robot is limp. Hold it or lift it onto the stand, hands clear of the legs, then Enter: it will stand itself up " _ </dev/tty; } 2>/dev/null || true
+  fi
+  stop_all
+  [ $code -eq 0 ] && RESULT=PASS
+  echo "$RESULT (exit $code)" > "$OUT/RESULT.txt"
+  say "$RESULT. Logs: $OUT"
+}
+
+ports_free() {   # nothing else may hold the servo link or the lidar
+  local s
+  for s in $PORT_SERVICES; do
+    systemctl is-active --quiet "$s" 2>/dev/null && fail "the $s service is running and opens $PORT: sudo systemctl stop $s"
+  done
+  if fuser -s "$PORT" 2>/dev/null; then fuser -v "$PORT"; fail "something holds $PORT (above)"; fi
+  if fuser -s "$LIDAR_PORT" 2>/dev/null; then fuser -v "$LIDAR_PORT"; fail "something holds $LIDAR_PORT (above)"; fi
+  ok "nothing holds $PORT or $LIDAR_PORT"
+}
+
+wait_log() {   # FILE PATTERN SECONDS: true when the pattern appears
+  local i
+  for i in $(seq 1 $(( $3 * 4 ))); do grep -q -- "$2" "$1" 2>/dev/null && return 0; sleep 0.25; done
+  return 1
+}
+
+driver_streaming() {   # true while the driver runs and has not stopped streaming
+  running "${DRIVER_PID:-0}" && ! grep -q "driver stopped" "$LOG" 2>/dev/null
+}
+driver_estopped() {   # true if the driver took an e-stop (from any terminal)
+  grep -q "e-stop" "$LOG" 2>/dev/null
+}
