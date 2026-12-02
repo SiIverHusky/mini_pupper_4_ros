@@ -190,7 +190,10 @@ starts and targets as JSON.
 LiDAR when the body tilts on the ridge, the mound or the steps, so SLAM and the
 costmaps do not mark them as walls. While the body tilts more than 40 degrees,
 the robot has fallen and the filter sends no scans: a lying robot's LiDAR sees
-the floor as walls. `robot_state_publisher` publishes the
+the floor as walls. With `beams` set (the robot uses 500), it also resamples
+every scan to that many beams: the LD06 returns a slightly different count each
+turn, and SLAM Toolbox drops scans whose count differs from its first.
+`robot_state_publisher` publishes the
 robot's link transforms from `urdf/mini_pupper_4.urdf.xacro`.
 
 ## Run a scored test
@@ -348,6 +351,8 @@ Pass another file with `nav_params:=/path/to/nav2.yaml`.
 - `config/`: Nav2 and SLAM Toolbox parameters and behaviour trees.
 - `test/test_layouts.py`: checks of the layouts and the wall force, without ROS
   (`python3 -m pytest test/test_layouts.py`).
+- `test/test_scan_resample.py`: the scan leveller's resampling to a fixed beam
+  count (needs a sourced ROS 2).
 - `urdf/mini_pupper_4.urdf.xacro`: the SKU2 description with `lidar_link` and
   `imu_link`.
 

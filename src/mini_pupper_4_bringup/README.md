@@ -174,6 +174,9 @@ Read the [driver's README](../mini_pupper_4_driver/README.md) first. The other
 layers are the same as in simulation, with these differences:
 
 - The EKF starts at zero.
+- The scan leveller resamples every scan to 500 beams: the LD06 returns
+  500-504 beams a turn, and SLAM Toolbox drops scans whose count differs from
+  its first.
 - The RL walker runs at real-time priority 40 and sends every turn on the spot
   at least 1.0 rad/s (`turn_wz`): on the robot a slower turn right after
   walking often does not start.

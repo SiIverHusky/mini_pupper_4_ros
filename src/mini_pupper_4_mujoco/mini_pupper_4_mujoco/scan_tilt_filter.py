@@ -14,9 +14,14 @@ While the body is tilted more than ``max_tilt_deg`` (default 40 degrees; walking
 less than about 32), the robot has fallen and no scans are sent at all: a lying robot's lidar is only a few
 centimetres above the floor, so its floor hits would pass as walls and block the planner after the robot gets up.
 
+Some lidars (the LD06) return a slightly different number of beams every revolution; SLAM Toolbox keeps only the scans
+whose count matches its first one and drops the rest. ``beams`` (0: off) resamples every full-circle scan onto that many
+fixed directions, nearest beam first, so every scan reaches SLAM.
+
 Subscribes  scan_raw (sensor_msgs/LaserScan), imu/data (sensor_msgs/Imu, orientation)
 Publishes   scan (sensor_msgs/LaserScan)
-Parameters  lidar_yaw (rad, the lidar's yaw on the body, as in the URDF), max_drop (m), max_tilt_deg (deg; 0: no limit)
+Parameters  lidar_yaw (rad, the lidar's yaw on the body, as in the URDF), max_drop (m), max_tilt_deg (deg; 0: no limit),
+            beams (fixed beam count for a full-circle scan; 0: as received)
 """
 import math
 
@@ -32,12 +37,29 @@ def quat_to_mat(w, x, y, z):
                      [2 * (x * z - w * y), 2 * (y * z + w * x), 1 - 2 * (x * x + y * y)]])
 
 
+def resample(m: LaserScan, beams: int) -> None:
+    """A full-circle scan onto ``beams`` fixed directions from 0, nearest received beam each (in place)."""
+    n = len(m.ranges)
+    if n < 2 or m.angle_increment <= 0:
+        return
+    inc = 2 * math.pi / beams
+    a = np.arange(beams) * inc
+    idx = np.rint((a - m.angle_min) / m.angle_increment).astype(int) % n
+    r = np.asarray(m.ranges, dtype=float)[idx]
+    m.ranges = r.tolist()
+    if len(m.intensities) == n:
+        m.intensities = np.asarray(m.intensities, dtype=float)[idx].tolist()
+    m.angle_min, m.angle_increment, m.angle_max = 0.0, inc, (beams - 1) * inc
+    m.time_increment = m.scan_time / beams if m.scan_time > 0 else m.time_increment
+
+
 class ScanLeveller(Node):
     def __init__(self):
         super().__init__("scan_tilt_filter")
         self.lidar_yaw = float(self.declare_parameter("lidar_yaw", -math.pi / 2).value)
         self.max_drop = float(self.declare_parameter("max_drop", 0.05).value)
         self.max_tilt_deg = float(self.declare_parameter("max_tilt_deg", 40.0).value)
+        self.fixed_beams = int(self.declare_parameter("beams", 0).value)
         self.R = None
         self.n_scans = self.removed = self.beams = self.tilted = 0
         self.pub = self.create_publisher(LaserScan, "scan", 10)
@@ -56,6 +78,8 @@ class ScanLeveller(Node):
         if self.max_tilt_deg > 0 and self.R[2, 2] < math.cos(math.radians(self.max_tilt_deg)):
             self.tilted += 1                               # fallen: no scan
             return
+        if self.fixed_beams:
+            resample(m, self.fixed_beams)
         n = len(m.ranges)
         if self.cache is None or self.cache[0] != (n, m.angle_min, m.angle_increment):
             a = m.angle_min + np.arange(n) * m.angle_increment + self.lidar_yaw      # beam directions in the body frame
