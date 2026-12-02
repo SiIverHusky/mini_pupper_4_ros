@@ -4,6 +4,7 @@
     ros2 launch mini_pupper_4_mujoco maze.launch.py locomotion:=rl nav:=true
     ros2 launch mini_pupper_4_mujoco maze.launch.py locomotion:=stanford nav:=true
     ros2 launch mini_pupper_4_mujoco maze.launch.py locomotion:=rl nav:=true odom:=fused imu_attitude:=filter
+    ros2 launch mini_pupper_4_mujoco maze.launch.py layout:=u_maze spawn:=down nav:=true
 """
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription
@@ -25,10 +26,13 @@ def generate_launch_description():
         ["'nav2_stanford.yaml' if '", lc("locomotion"), "' == 'stanford' else 'nav2_rl_walker.yaml'"])])
     return LaunchDescription([
         DeclareLaunchArgument("locomotion", default_value="rl", description="rl (the RL walker) or stanford"),
+        DeclareLaunchArgument("layout", default_value="maze",
+                              description="maze, or maze_steps (no ridge or mound), or a flat layout of walls only: "
+                                          "maze_walls, u_maze, grid35, grid30 (see LAYOUTS in course.py)"),
         DeclareLaunchArgument("spawn", default_value="left_top",
-                              description="start pose: left_top, left_bottom, left_bottom_north, maze_launch, or "
-                                          "wall_nose, wall_side, wall_mid, wall_lower (touching a wall); "
-                                          "see STARTS in course.py"),
+                              description="start pose, one of the layout's starts. The maze's: left_top, left_bottom, "
+                                          "left_bottom_north, maze_launch, or wall_nose, wall_side, wall_mid, "
+                                          "wall_lower (touching a wall); see STARTS and LAYOUTS in course.py"),
         DeclareLaunchArgument("spawn_pose", default_value="",
                               description="empty: start standing; left, right, back, nose or midfall: start lying "
                                           "(see FALLEN_POSES in sim.py), to test the RL walker's get-up"),
@@ -46,6 +50,11 @@ def generate_launch_description():
                               description="with imu_attitude:=filter, a constant gyro bias in rad/s (x, y, z)"),
         DeclareLaunchArgument("gyro_noise", default_value="0.0",
                               description="with imu_attitude:=filter, gyro white noise in rad/s (one sigma)"),
+        DeclareLaunchArgument("seed", default_value="0", description="the simulator's noise seed (lidar, gyro)"),
+        DeclareLaunchArgument("servo_kp_scale", default_value="1.0",
+                              description="the servos' position gain times this (0.5: softer than identified)"),
+        DeclareLaunchArgument("turn_wz", default_value="0.0",
+                              description="the slowest turn on the spot (rad/s) the RL walker sends (0: as commanded)"),
         DeclareLaunchArgument("nav", default_value="false", description="start SLAM Toolbox and Nav2"),
         DeclareLaunchArgument("nav_params", default_value=default_nav_params,
                               description="Nav2 parameters file (default: config/nav2_rl_walker.yaml for rl, "
@@ -58,7 +67,10 @@ def generate_launch_description():
         DeclareLaunchArgument("lidar_min", default_value="0.02",
                               description="minimum range of the simulated lidar (m); the LD06 driver publishes from 0.02"),
         Node(package="mini_pupper_4_mujoco", executable="bridge", output="screen",
-             parameters=[{"spawn": lc("spawn"), "real_time_factor": ParameterValue(lc("real_time_factor"), value_type=float),
+             parameters=[{"spawn": lc("spawn"), "layout": ParameterValue(lc("layout"), value_type=str),
+                          "seed": ParameterValue(lc("seed"), value_type=int),
+                          "servo_kp_scale": ParameterValue(lc("servo_kp_scale"), value_type=float),
+                          "real_time_factor": ParameterValue(lc("real_time_factor"), value_type=float),
                           "record": lc("record"), "spawn_pose": lc("spawn_pose"),
                           "lidar_range_min": ParameterValue(lc("lidar_min"), value_type=float),
                           "imu_attitude": lc("imu_attitude"), "gyro_bias": lc("gyro_bias"),
@@ -69,7 +81,8 @@ def generate_launch_description():
         Node(package="robot_state_publisher", executable="robot_state_publisher", output="screen",
              parameters=[{"robot_description": description, "use_sim_time": True}]),
         Node(package="mini_pupper_4_rl_walker", executable="walker", output="screen",
-             parameters=[{"use_sim_time": True}], condition=LaunchConfigurationEquals("locomotion", "rl")),
+             parameters=[{"use_sim_time": True, "turn_wz": ParameterValue(lc("turn_wz"), value_type=float)}],
+             condition=LaunchConfigurationEquals("locomotion", "rl")),
         Node(package="mini_pupper_4_control", executable="stanford_locomotion", output="screen",
              parameters=[{"use_sim_time": True}], condition=LaunchConfigurationEquals("locomotion", "stanford")),
         # Fused odometry is the stack's odometry layer; the EKF starts at the spawn pose, so the map lines up with the maze.
@@ -77,7 +90,7 @@ def generate_launch_description():
             PythonLaunchDescriptionSource(PathJoinSubstitution(
                 [FindPackageShare("mini_pupper_4_bringup"), "launch", "odometry.launch.py"])),
             launch_arguments={"gait": PythonExpression(["'classic' if '", lc("locomotion"), "' == 'stanford' else 'rl'"]),
-                              "spawn": lc("spawn"), "scale": lc("odom_scale")}.items(),
+                              "spawn": lc("spawn"), "layout": lc("layout"), "scale": lc("odom_scale")}.items(),
             condition=LaunchConfigurationEquals("odom", "fused")),
         IncludeLaunchDescription(
             PythonLaunchDescriptionSource(PathJoinSubstitution(

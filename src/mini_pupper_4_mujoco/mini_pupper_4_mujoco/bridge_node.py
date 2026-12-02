@@ -23,6 +23,12 @@ Parameters
                             and yaw integrated from the gyro
   gyro_bias, gyro_noise     with imu_attitude "filter": a constant bias (rad/s, x y z) and white noise (rad/s, one
                             sigma) added to the published gyro, as a real IMU has
+  layout                    the course (``course.LAYOUTS``): maze (the default), maze_walls, maze_steps, u_maze,
+                            grid35, grid30; ``spawn`` is one of that layout's starts (an unknown name is an error)
+  servo_kp_scale            the servos' position gain times this (1.0: as identified; 0.5: softer)
+  record                    an .npz path: about 30 Hz of simulated time, with t, qpos, spawn, layout, and the robot's
+                            contact force on the layout's walls over each sample's 35 ms (wall_f the largest,
+                            wall_f_mean the mean, N), for render_run and scoring
 """
 import math
 import threading
@@ -56,16 +62,26 @@ class Bridge(Node):
             ("course", True), ("steps", True), ("spawn", "left_bottom"), ("spawn_x", float("nan")),
             ("spawn_y", float("nan")), ("spawn_yaw", 0.0), ("delay_ms", 13), ("real_time_factor", 1.0),
             ("ground_truth_tf", False), ("lidar_xyz", [0.0434, 0.0, 0.045]), ("lidar_yaw", -math.pi / 2),
-            ("seed", 0), ("record", ""), ("spawn_pose", ""),
+            ("seed", 0), ("record", ""), ("spawn_pose", ""), ("layout", "maze"),
             ("lidar_range_min", 0.02),    # m; the LD06 driver publishes ranges from 0.02 m
-            ("imu_attitude", "simulator"), ("gyro_bias", [0.0, 0.0, 0.0]), ("gyro_noise", 0.0)])
+            ("imu_attitude", "simulator"), ("gyro_bias", [0.0, 0.0, 0.0]), ("gyro_noise", 0.0), ("servo_kp_scale", 1.0)])
         g = {x.name: x.value for x in p}
+        try:
+            course.get_layout(str(g["layout"]))
+        except KeyError as e:
+            raise SystemExit(f"mujoco_bridge: {e.args[0]}") from None
         self.sim = Sim(with_course=g["course"], steps=g["steps"], delay_ms=int(g["delay_ms"]),
                        lidar_xyz=g["lidar_xyz"], lidar_yaw=g["lidar_yaw"], seed=int(g["seed"]),
-                       lidar_range=(float(g["lidar_range_min"]), 8.0))
-        sx, sy, syaw = course.STARTS.get(g["spawn"], course.STARTS["left_bottom"])
+                       lidar_range=(float(g["lidar_range_min"]), 8.0), layout=str(g["layout"]))
+        self.layout = str(g["layout"])
+        self.sim.bank.kp_scale = float(g["servo_kp_scale"])     # servos stiffer or softer than identified
         if not math.isnan(g["spawn_x"]):
             sx, sy, syaw = g["spawn_x"], g["spawn_y"], g["spawn_yaw"]
+        else:
+            try:
+                sx, sy, syaw = course.get_start(self.layout, g["spawn"])
+            except KeyError as e:
+                raise SystemExit(f"mujoco_bridge: {e.args[0]}") from None
         self.spawn = (sx, sy, syaw)
         self.rtf = float(g["real_time_factor"])
         self.gt_tf = bool(g["ground_truth_tf"])
@@ -86,7 +102,7 @@ class Bridge(Node):
         self.reset_to(self.spawn_pose)
         # Recording for videos: the full state at about 30 Hz of simulated time, saved to an .npz (see render_run).
         self.record = g["record"]
-        self.rec_t, self.rec_q = [], []
+        self.rec_t, self.rec_q, self.rec_f = [], [], []
 
         self.pub_clock = self.create_publisher(Clock, "/clock", 10)
         self.pub_js = self.create_publisher(JointState, "joint_states", 10)
@@ -102,7 +118,7 @@ class Bridge(Node):
         self.wall_rtf = 0.0
         self.thread = threading.Thread(target=self.loop, daemon=True)
         self.thread.start()
-        self.get_logger().info(f"MuJoCo maze ready: spawn {self.spawn}, delay {g['delay_ms']} ms, "
+        self.get_logger().info(f"MuJoCo {self.layout} ready: spawn {self.spawn}, delay {g['delay_ms']} ms, "
                                f"real-time factor target {self.rtf}, ground-truth tf {self.gt_tf}")
 
     # ------------------------------------------------------------------ inputs
@@ -182,6 +198,7 @@ class Bridge(Node):
             if self.record and k % 7 == 0:                  # every 35 ms: about 30 frames a second
                 self.rec_t.append(t)
                 self.rec_q.append(sim.d.qpos.copy())
+                self.rec_f.append(sim.take_wall_force())    # (largest, mean) over the 35 ms since the last sample
                 if len(self.rec_t) % 150 == 0:
                     self.save_record()
             # Keep pace with the wall clock times the real-time factor; if the machine is slower, run as fast as it can.
@@ -197,7 +214,9 @@ class Bridge(Node):
 
     def save_record(self):
         if self.record and self.rec_t:
-            np.savez(self.record, t=np.array(self.rec_t), qpos=np.array(self.rec_q), spawn=np.array(self.spawn))
+            f = np.array(self.rec_f).reshape(-1, 2)
+            np.savez(self.record, t=np.array(self.rec_t), qpos=np.array(self.rec_q), spawn=np.array(self.spawn),
+                     layout=np.array(self.layout), wall_f=f[:, 0], wall_f_mean=f[:, 1])
 
     # ------------------------------------------------------------------ outputs
     def publish_clock(self, t):

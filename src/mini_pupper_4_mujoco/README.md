@@ -57,6 +57,13 @@ ros2 launch mini_pupper_4_mujoco maze.launch.py locomotion:=rl nav:=true
 ros2 launch mini_pupper_4_mujoco maze.launch.py locomotion:=stanford nav:=true
 ```
 
+To try the navigation near walls without the ridge, the mound and the steps,
+start a flat layout of walls instead of the maze, with one of its starts:
+
+```bash
+ros2 launch mini_pupper_4_mujoco maze.launch.py locomotion:=rl nav:=true layout:=u_maze spawn:=down
+```
+
 Add `rviz:=true` to open RViz2 on the RViz2 desktop. Without `nav:=true`, only
 the simulator, the scan filter, `robot_state_publisher` and the locomotion
 node start. Drive the robot from a second sourced terminal:
@@ -91,7 +98,8 @@ ros2 launch mini_pupper_4_mujoco maze.launch.py --show-args
 | Argument | Default | Use |
 | --- | --- | --- |
 | `locomotion` | `rl` | `rl` (RL walker) or `stanford` (Stanford gait). |
-| `spawn` | `left_top` | Start pose; see `STARTS` in `course.py`. |
+| `layout` | `maze` | `maze`, `maze_steps` (no ridge or mound), or a flat layout of walls: `maze_walls`, `u_maze`, `grid35`, `grid30`; see below. |
+| `spawn` | `left_top` | Start pose, one of the layout's starts; see `STARTS` and `LAYOUTS` in `course.py`. |
 | `spawn_pose` | empty | Start standing, or lying: `left`, `right`, `back`, `nose` or `midfall` (see `FALLEN_POSES` in `sim.py`). |
 | `odom` | `ground_truth` | Source of `odom -> base_link`: `ground_truth` or `fused`; see below. |
 | `odom_scale` | empty | With `odom:=fused`: the gait's achieved / commanded speed; empty: the value measured in simulation. |
@@ -104,6 +112,9 @@ ros2 launch mini_pupper_4_mujoco maze.launch.py --show-args
 | `imu_attitude` | `simulator` | IMU orientation: `simulator` (the true one) or `filter` (what the robot can estimate; see below). |
 | `gyro_bias` | `[0.0, 0.0, 0.0]` | With `imu_attitude:=filter`: a constant bias added to the gyro, rad/s. |
 | `gyro_noise` | `0.0` | With `imu_attitude:=filter`: white noise added to the gyro, rad/s (one sigma). |
+| `seed` | `0` | The simulator's noise seed (LiDAR, gyro): give repeated runs different seeds. |
+| `servo_kp_scale` | `1.0` | The servos' position gain times this: `0.5` for servos softer than the measured ones. |
+| `turn_wz` | `0.0` | The slowest turn on the spot the RL walker sends, rad/s (the robot uses `1.0`); `0`: as commanded. |
 
 `nav_params` defaults to `config/nav2_rl_walker.yaml` for `rl` and to
 `config/nav2_stanford.yaml` for `stanford`.
@@ -139,6 +150,21 @@ Start poses (`spawn`), all facing `+x` unless noted:
 | `left_bottom_north` | `(-0.55, -0.19, 1.5708)` | Lower part, facing the way out of the start area. |
 | `maze_launch` | `(-0.55, 0.0, 0)` | The spawn point of `mini_pupper_4_navigation`'s Gazebo `maze.launch.py`. |
 | `wall_nose`, `wall_side`, `wall_mid`, `wall_lower` | see `course.py` | Touching a wall, for testing recovery. |
+
+Layouts (`layout`, `LAYOUTS` in `course.py`). The flat ones have 250 mm high,
+25 mm thick walls and nothing else; each has its own starts and targets:
+
+| Layout | What | Starts | Targets |
+| --- | --- | --- | --- |
+| `maze` | The maze: walls, ridge, mound, steps, platform. | the table above | `course_run`'s own (below) |
+| `maze_steps` | The maze without the ridge and the mound. | the table above | `platform_north` |
+| `maze_walls` | The maze's walls on a flat floor. | the table above | `goal`, `steps_foot`, `middle`, `start` |
+| `u_maze` | A U of two 0.35 m arms, 1.0 m long, a 0.35 m opening under the centre wall. | `down`, `centre_wall`, `top_wall` | `goal` |
+| `grid35`, `grid30` | A small maze of 4 x 3 cells, passages 0.35 m or 0.30 m wide, with dead ends. | `nw`, `nw_west`, `dead_end`, `se` | `se`, `dead_end`, `nw`, `mid` |
+
+Change `U_MAZE` or `MAZE_OPEN` in `course.py` to match a course of your own.
+`python3 -m mini_pupper_4_mujoco.course u_maze` prints a layout's walls,
+starts and targets as JSON.
 
 ## Understand the topics
 
@@ -184,6 +210,15 @@ ros2 run mini_pupper_4_mujoco course_run --ros-args -p target:=steps_foot
 | `steps_foot` | `(0.055, -0.175)`, 0.12 m before the first step, `NavigateToPose` | The body is within 0.12 m of the goal. |
 | `steps_route` | The same goal through waypoints on the passages' centre lines, `NavigateThroughPoses` | As `steps_foot`. |
 
+On a flat layout, pass `layout:=` and one of its targets. The run passes when
+Nav2 reports arrival and the body's centre is within 0.15 m of the target
+(`radius:=` changes it). The goal's heading is the target's own, or the
+direction from the start, or `goal_yaw:=` (rad):
+
+```bash
+ros2 run mini_pupper_4_mujoco course_run --ros-args -p layout:=u_maze -p target:=goal
+```
+
 A run fails on a fall (tilt over 60 degrees), when Nav2 ends the goal without
 a pass, or after `timeout` simulated seconds (default `240.0`). `course_run`
 waits up to 120 seconds for the Nav2 action server.
@@ -198,6 +233,8 @@ The result is printed as one JSON line, and the exit code is `0` on a pass and
 | `sim_s`, `wall_s` | Simulated and wall-clock duration in seconds. |
 | `final` | Final `[x, y, z, tilt_deg]`. |
 | `tilt_max` | Largest tilt in degrees. |
+| `held_s`, `held_from` | The longest time the robot stood still (under 0.01 m/s and 0.05 rad/s) while the goal was active, and when that began: the robot held at a wall. |
+| `layout`, `goal`, `radius`, `start`, `dist` | On a flat layout: the goal sent, the pass radius, the start pose and the final distance to the target. |
 
 With `-p out:=FILE`, the same result is also written to `FILE` together with
 `path`, the base position `[t, x, y, z]` once per simulated second.
@@ -222,8 +259,21 @@ MUJOCO_GL=egl python3 -m mini_pupper_4_mujoco.render_run \
   $HOME/run1.npz $HOME/run1.mp4 --speed 4 --title "RL walker"
 ```
 
-The video shows the whole maze from above on the left and a camera following
+The video shows the whole layout from above on the left and a camera following
 the robot on the right. A bar along the bottom shows the elapsed time.
+
+The recording also holds the robot's contact force on the layout's walls
+(`wall_f`, the largest over each 35 ms sample, in N). `scoring.py` turns it
+into the largest force and the time above a threshold, and finds the longest
+time the robot stood still, without ROS or MuJoCo:
+
+```python
+import numpy as np
+from mini_pupper_4_mujoco import scoring
+rec = np.load("run1.npz")
+print(scoring.wall_force_stats(rec["t"], rec["wall_f"], threshold=1.0))   # largest N, s above 1 N, s in contact
+print(scoring.held_from_recording(rec["t"], rec["qpos"]))                 # longest still stretch (s), when it began
+```
 
 ## Configure Nav2
 
@@ -264,13 +314,17 @@ Pass another file with `nav_params:=/path/to/nav2.yaml`.
   locomotion node, and optional SLAM, Nav2 and RViz2.
 - `mini_pupper_4_mujoco/sim.py`: the MuJoCo robot, servos, IMU and LiDAR,
   fallen starts and pushes, without ROS.
-- `mini_pupper_4_mujoco/course.py`: the maze geometry, start poses and goal
-  test.
+- `mini_pupper_4_mujoco/course.py`: the maze geometry, the flat layouts, start
+  poses, targets and the goal test.
 - `mini_pupper_4_mujoco/bridge_node.py`: the `bridge` node.
 - `mini_pupper_4_mujoco/scan_tilt_filter.py`: the `scan_tilt_filter` node.
 - `mini_pupper_4_mujoco/course_run.py`: the `course_run` scored test.
 - `mini_pupper_4_mujoco/render_run.py`: video rendering of a recorded run.
+- `mini_pupper_4_mujoco/scoring.py`: targets, standing still and wall force,
+  without ROS.
 - `config/`: Nav2 parameters and behaviour trees.
+- `test/test_layouts.py`: checks of the layouts and the wall force, without ROS
+  (`python3 -m pytest test/test_layouts.py`).
 - `urdf/mini_pupper_4.urdf.xacro`: the SKU2 description with `lidar_link` and
   `imu_link`.
 
