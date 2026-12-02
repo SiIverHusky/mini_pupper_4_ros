@@ -233,7 +233,8 @@ The start:
    streams;
 4. sends each goal in the map's frame, which starts at the robot's start pose
    (x ahead, y to the left, metres), with a 180 s timeout, and checks the driver
-   after each;
+   after each. A goal that Nav2 has not started within 20 s (`ACCEPT_S`) is
+   sent once more;
 5. at the end stops the driver gracefully and saves the map.
 
 Ctrl-C cancels the goal and turns the servos off; the robot then stays limp

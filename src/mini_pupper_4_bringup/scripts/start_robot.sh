@@ -18,6 +18,7 @@
 #   TURN_CREEP   forward speed added to a turn on the spot (m/s; default 0)
 #   SERVO_MODE   pwm (the launch default: the gains the policies were identified with) or current (the board's walk preset)
 #   BAG=0        no ros2 bag recording        GOAL_TIMEOUT  seconds per goal (default 180)
+#   ACCEPT_S     seconds to wait for Nav2 to start a goal before sending it once more (default 20)
 #   NO_RT=1      walk without real-time priority (not recommended)
 #   PORT, LIDAR_PORT, LIDAR=false, MP4_WS (the workspace, default ~/ros2_ws), MP4_RUNS (the logs, default ~/mp4_runs)
 set -u
@@ -53,7 +54,7 @@ grep -q "not started:\|bring-up failed" "$LOG" && fail "the driver did not start
 grep -q "arming would be refused" "$LOG" && fail "the driver would refuse to arm (above): for a calibration difference, export the policies for this robot and give the folder as POLICIES"
 say "$(grep -o "'temp_now_c': [0-9.]*" "$LOG" | tail -1 | sed "s/'temp_now_c': /hottest servo: /") degC"
 if [ "${BAG:-1}" = 1 ]; then   # before arming: a new ROS process stalls the others for about a third of a second on the Pi
-  start_bg bag ros2 bag record -o "$OUT/bag" /tf /tf_static /odom /scan /joint_states /cmd_vel /cmd_vel_nav /cmd_vel_smoothed \
+  start_bg bag ros2 bag record -o "$OUT/bag" /tf /tf_static /odom /scan /scan_raw /joint_states /cmd_vel /cmd_vel_nav /cmd_vel_smoothed \
     /imu/data /locomotion/state /plan /goal_pose /map /collision_monitor_state /joint_trajectory_controller/joint_trajectory
   BAG_PID=$LAST_PID
 fi
@@ -97,12 +98,27 @@ while true; do
   read -r QZ QW GHD < <(python3 -c "import math,sys; x,y=float(sys.argv[1]),float(sys.argv[2]); h=sys.argv[3]; a=math.radians(float(h)) if h else (math.atan2(y,x) if (x or y) else 0.0); print(round(math.sin(a/2),4), round(math.cos(a/2),4), round(math.degrees(a),1))" "$GX" "$GY" "${GH:-}")
   driver_streaming || { why; fail "the driver is not streaming: no goal sent (stack.log)"; }
   say "goal $G: ($GX, $GY), heading $GHD deg"
-  # in the background, so that Ctrl-C reaches this script at once; SIGINT makes the sender cancel the goal in Nav2
-  timeout -s INT -k 10 "${GOAL_TIMEOUT:-180}" python3 -c 'import os, signal, sys; signal.signal(signal.SIGINT, signal.SIG_DFL); os.execvp(sys.argv[1], sys.argv[1:])' \
-    ros2 action send_goal /navigate_to_pose nav2_msgs/action/NavigateToPose \
-    "{pose: {header: {frame_id: map}, pose: {position: {x: $GX, y: $GY}, orientation: {z: $QZ, w: $QW}}}}" --feedback \
-    > "$OUT/goal_$G.txt" 2>&1 &
-  GOAL_PID=$!; echo "$GOAL_PID" > "$OUT/goal.pid"    # cancel_goal.sh: this goal only, the start goes on
+  # in the background, so that Ctrl-C reaches this script at once; SIGINT makes the sender cancel the goal in Nav2.
+  # Nav2 can fail to take a goal ("Failed to send goal response"): if the navigator doesn't log "Begin navigating" within
+  # ACCEPT_S seconds (the sender itself takes 6-10 s to start on the Pi), the sender is stopped and the goal sent once more.
+  for TRY in 1 2; do
+    NB=$(grep -c "bt_navigator\]: Begin navigating" "$LOG")
+    timeout -s INT -k 10 "${GOAL_TIMEOUT:-180}" python3 -c 'import os, signal, sys; signal.signal(signal.SIGINT, signal.SIG_DFL); os.execvp(sys.argv[1], sys.argv[1:])' \
+      ros2 action send_goal /navigate_to_pose nav2_msgs/action/NavigateToPose \
+      "{pose: {header: {frame_id: map}, pose: {position: {x: $GX, y: $GY}, orientation: {z: $QZ, w: $QW}}}}" --feedback \
+      > "$OUT/goal_$G.txt" 2>&1 &
+    GOAL_PID=$!; echo "$GOAL_PID" > "$OUT/goal.pid"    # cancel_goal.sh: this goal only, the start goes on
+    TAKEN=0
+    for _ in $(seq $(( ${ACCEPT_S:-20} * 5 ))); do
+      [ "$(grep -c "bt_navigator\]: Begin navigating" "$LOG")" -gt "$NB" ] && { TAKEN=1; break; }
+      kill -0 "$GOAL_PID" 2>/dev/null || { TAKEN=1; break; }    # the sender ended by itself: its own output tells
+      sleep 0.2
+    done
+    [ $TAKEN = 1 ] || [ $TRY = 2 ] && break
+    say "goal $G: Nav2 did not take it within ${ACCEPT_S:-20} s; sending it again"
+    echo "goal $G: not taken within ${ACCEPT_S:-20} s, sent again" >> "$OUT/goals.txt"
+    kill -INT "$GOAL_PID" 2>/dev/null; wait "$GOAL_PID" 2>/dev/null; mv "$OUT/goal_$G.txt" "$OUT/goal_${G}_lost.txt"
+  done
   wait "$GOAL_PID"; GOAL_PID=; rm -f "$OUT/goal.pid"
   RES=$(grep -o "Goal finished with status: [A-Z]*" "$OUT/goal_$G.txt" | tail -1)
   [ -z "$RES" ] && [ -f "$OUT/goal.cancelled" ] && RES="cancelled from outside (cancel_goal.sh)"; rm -f "$OUT/goal.cancelled"
