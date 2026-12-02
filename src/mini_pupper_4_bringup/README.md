@@ -182,8 +182,10 @@ layers are the same as in simulation, with these differences:
   walking often does not start.
 - The navigation layer uses this package's `config/nav2_rl_robot.yaml` or
   `config/nav2_classic_robot.yaml`: the simulation's settings with a 0.5 s scan
-  timeout in the collision monitor. `config/nav2_rl_robot_slopes.yaml` is for a
-  course with slopes: it never turns on the spot.
+  timeout in the collision monitor and a 500 ms server timeout in the behaviour
+  tree (at 20 ms the busy Pi missed it and every recovery failed at once).
+  `config/nav2_rl_robot_slopes.yaml` is for a course with slopes: it never
+  turns on the spot.
 - SLAM uses `mini_pupper_4_mujoco`'s `config/slam_maze.yaml` for both gaits.
 
 `stack.launch.py` with `MP4_MODE=robot` starts the robot layer with
