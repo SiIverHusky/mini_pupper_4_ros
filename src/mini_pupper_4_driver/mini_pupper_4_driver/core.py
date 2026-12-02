@@ -6,9 +6,25 @@ It makes the robot look like the MuJoCo bridge (``mini_pupper_4_mujoco/bridge_no
 wraps the robot runner of ``mini_pupper_4_rl`` (``mp4_rl.deploy``): the link, the preflight, the gyro bias, arming,
 the stand ramp, the safe end and the firmware-state watch are the runner's own code, imported, not copied.
 
+Two firmware styles (``firmware_style``, found when the link is opened and logged)
+  ``streaming``: the board sends STATE at 200 Hz from power-on, with no frame from the host (the runner's own firmware).
+  ``session``: the board is silent until the host sends a frame. Any valid frame opens a session: the board takes the
+      robot from its own gait and only then sends STATE and answers requests that need the servo boards. Before the
+      session's first ARM the servos hold their pose; DISARM, IDLE, ARM, the watchdog or a guard trip ends that hold,
+      after which disarmed means limp. Two seconds without a frame end the session: the servos go limp, then the board
+      glides the legs into its own stand (the robot stands itself up). There is no get-up mode.
+  Nothing is sent while finding out: STATE within ``detect_s`` (0.5 s) of opening is the streaming style. On the session
+  style the driver opens the session with a disarmed frame (enable 0, flags 0, cap 0: never SA_DISARM, so a standing
+  robot keeps standing), waits for STATE, then ``warm_s`` (1 s) before its first request, as a late answer to a request
+  sent while the board takes the robot would be taken for the next request's. From then on the KEEPALIVE, the same
+  disarmed frame at ``keepalive_hz`` (50 Hz), runs whenever the driver is not armed, so the session never ends while
+  the driver runs; ``release()`` stops it. A streaming-style board whose STATE stops for 1 s while not armed is taken
+  for a session-style board (an earlier session that has ended) and the keepalive starts.
+
 Modes
-  ``start(publish_only=True)``: the link is opened and read; nothing is ever sent but read requests (offsets, gains).
-      No SET_ALL, no arming, no gain writes, no get-up probe.
+  ``start(publish_only=True)``: the link is opened and read; nothing is sent but read requests (offsets, gains) and,
+      on the session style, the keepalive. No arming, no gain writes, no get-up probe.
+  ``arm_request()``: arms a driver started publish-only (the sensors and the rest of the stack first, the legs last).
   ``start(publish_only=False)``: the get-up probe (below), ``Runner.preflight`` (latched fault, range flag, IMU, gains
       written and read back, offsets against the contract with the 1 deg refusal), the gyro bias (1 s still,
       ``Runner.measure_gyro_bias``), a 1 s ramp from the measured pose to the contract's stand (its first frame arms),
@@ -21,9 +37,12 @@ Targets (``set_targets``): joint radians by name; unknown names are ignored and 
 check (``checks.target_refusal``) and ``Runner.send``'s clip.
 
 Stops. Trajectories absent ``traj_timeout_s`` (0.5 s; before the first one, ``first_traj_timeout_s``), ``stop()``, a STATE
-gap (25 ms), an invalid IMU frame, a non-finite target: graceful (``Runner.safe_end``: ramp to the stand, hold, disarm),
+gap (``state_gap_s``, 80 ms: on the robot the longest interval of a good run was 49.5 ms, and the board's own
+watchdog acts at 100 ms), an invalid IMU frame, a non-finite target: graceful (``Runner.safe_end``: ramp to the stand, hold, disarm),
 except in a get-up: limp. The firmware not armed, a failed target check, the get-up rules, an exception: limp at once.
-``estop()``: limp now (DISARM frame, then IDLE), and no frame after it.
+``estop()``: limp now (DISARM frame, then IDLE). On the streaming style no frame follows it until ``arm``; on the
+session style the keepalive goes on, so the robot stays limp (the session does not end and the board does not stand the
+robot up) until ``release()``.
 
 The get-up (``set_locomotion_state``, the walker's ``locomotion/state``). The get-up flag is on while the latest state is
 ``getting_up`` or ``fallen`` (the walker reports ``fallen`` in the get-up's lying phase and after it gives up) and at
@@ -31,9 +50,14 @@ most ``state_fresh_s`` old; it is held through a gap in the state messages up to
 driver goes limp. While on, every SET_ALL carries SA_GETUP (``Runner.mode = MODE_GETUP``); the firmware must echo
 ST_GETUP (the runner's 0.2 s rule, else limp and the get-up is disabled); ``getup_cap_s`` (20 s) in one get-up: limp.
 A walker that gives up publishes ``fallen`` and no more trajectories: the trajectory timeout in a get-up is limp.
-The probe: before arming, one disarmed frame (enable 0, cap 0, SA_DISARM | SA_GETUP, never SA_ARM) and one without the
-bit. No ST_GETUP in reply (a firmware without the get-up mode): the get-up is disabled and reported, no further frame
-carries SA_GETUP, and a get-up request goes limp at once (the walking guard would trip with a lying robot).
+The probe (streaming style only): before arming, one disarmed frame (enable 0, cap 0, SA_DISARM | SA_GETUP, never
+SA_ARM) and one without the bit. No ST_GETUP in reply (a firmware without the get-up mode): the get-up is disabled and
+reported, no further frame carries SA_GETUP, and a get-up request goes limp at once (the walking guard would trip with a
+lying robot). The session style has no get-up mode: no probe (its DISARM would drop a standing robot), the get-up is
+disabled and reported.
+
+The contract (``resolve_contract``): a contract file, or the walker policy folder's ``sku2_contract.json``; both given
+and different (sha256): refused. Its sha256 is reported.
 
 ``link.record`` is a ``RollingRecord``: absolute indices (``len`` counts every frame ever recorded, ``rec[i:]`` takes
 absolute ``i``) as the runner's ``_rec_i`` and ``feed_imu`` need, while only the last ``keep_frames`` are held.
@@ -42,22 +66,90 @@ from __future__ import annotations
 
 import collections
 import gc
+import hashlib
 import math
 import threading
 import time
 from dataclasses import dataclass
+from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
 
-from mp4_rl.common.policy import DD0, Contract, contract_tendon_coefs
+from mp4_rl.common.policy import CONTRACT_JSON, DD0, Contract, contract_tendon_coefs
 from mp4_rl.deploy.mp4link import protocol as p
-from mp4_rl.deploy.mp4link.cli import GAINS, PWM_SCALE, PWM_SCALE_TOL, present, read_offsets
+from mp4_rl.deploy.mp4link.cli import GAINS, PWM_SCALE, PWM_SCALE_TOL, read_offsets
 from mp4_rl.deploy.mp4link.link import DEFAULT_BAUD, DEFAULT_PORT, Link, LinkError
 from mp4_rl.deploy.runner import runner as rn
 from mp4_rl.deploy.runner.checks import target_refusal
 from mp4_rl.deploy.runner.estimators import DEG, GravityFilter, ObservationBuilder, imu_valid
 from mp4_rl.deploy.runner.feedback import position
+
+PRESENT_FRAMES = 5
+PRESENT_TRIES = 3
+PRESENT_WARN_DD = 50.0       # a spread above 5 deg over the frames is reported (never refused)
+present_note = print         # where a wide spread is reported (DriverCore sets it to its own warning)
+
+# The servos' control mode and gains written at arming. "pwm": the gains the policies were identified with (the
+# runner's own). "current": the servo boards' current loop, with the board firmware's "Normal (walk / demo)" gain
+# preset (main/robot/moves_mpe.inc); reported to work with the learned walker on the robot, not measured in simulation.
+SERVO_MODES = {
+    "pwm": {**GAINS, "kp_current": 0.0},
+    "current": {"control_mode": 0.0, "kp_position": 80.0, "kd_position": 800.0, "kff_current": 0.00035,
+                "max_pwm_duty_cycle": 0.99, "kp_current": 0.0006},
+}
+
+
+def use_servo_mode(mode: str) -> dict:
+    """Make ``mode`` the gains every check and the runner's preflight write and read back (in place: the runner holds
+    the same dict); returns the mode's full set."""
+    want = SERVO_MODES[mode]
+    for k in GAINS:
+        GAINS[k] = want[k]
+    return want
+
+
+def _present_once(link: Link) -> tuple[np.ndarray, float]:
+    """(the median position over ``PRESENT_FRAMES`` STATE frames with fresh feedback, the widest spread of one servo)."""
+    states = []
+    for _ in range(10 * PRESENT_FRAMES):
+        st = link.wait_state(1.0)
+        if st.boards == 0x0F:
+            states.append(st)
+            if len(states) == PRESENT_FRAMES:
+                break
+    if len(states) < PRESENT_FRAMES:
+        raise LinkError("no fresh feedback from every board")
+    pos = np.array([position(st) for st in states], dtype=float)
+    med = np.median(pos, axis=0)
+    spread = pos.max(axis=0) - pos.min(axis=0)
+    if np.any(med < 100) or np.any(med > 3000):      # outside what a mounted servo can read: not a position
+        raise LinkError("implausible positions (dd): median %s" % med.astype(int).tolist())
+    return med, float(spread.max())
+
+
+def present(link: Link) -> np.ndarray:
+    """The joint positions before arming: the median of a few frames.
+
+    On a standing robot one servo's reading can jump a few degrees between two frames now and then (a noisy position
+    reading, not motion: 2.5-2.9 deg within 5 ms on one servo of one unit, which the runner's 2 deg agreement between
+    two frames refused). The median ignores such a frame. A spread above 5 deg is reported and never refused; the stand
+    ramp starts from the median. Only a median outside a servo's range is refused (after ``PRESENT_TRIES`` tries).
+    """
+    for i in range(PRESENT_TRIES):
+        try:
+            med, spread = _present_once(link)
+            if spread > PRESENT_WARN_DD:
+                present_note(f"joint readings spread {spread / 10:.1f} deg over {PRESENT_FRAMES} frames before arming "
+                             "(the median is used)")
+            return med
+        except LinkError as exc:
+            if "implausible positions" not in str(exc) or i == PRESENT_TRIES - 1:
+                raise
+            time.sleep(0.05)
+
+
+rn.present = present      # the runner's own arming checks read the joints through the same call
 
 # The bridge's order (sim.JOINT_NAMES): FR, FL, RR, RL x hip, upper, lower = the servo order.
 _URDF_LEG = {"FR": "front_right", "FL": "front_left", "RR": "back_right", "RL": "back_left"}
@@ -65,11 +157,37 @@ JOINT_NAMES = [f"{_URDF_LEG[g]}_{j}" for g in ("FR", "FL", "RR", "RL")
                for j in ("hip_joint", "leg_upper_joint", "leg_lower_joint")]
 G_MPS2 = 9.80665
 GETUP_STATES = ("getting_up", "fallen")
+STREAMING, SESSION = "streaming", "session"
+RELEASE_S = 2.0                                    # a session-style board ends the session this long after the last frame
+WALKER_CONTRACT = "sku2_contract.json"
 _NO_BOUNDS = SimpleNamespace(bounds=None)          # target_refusal's track-end check alone (no policy bounds here)
 
 
 class Refused(RuntimeError):
     """Arming refused or failed before streaming (nothing is armed afterwards)."""
+
+
+def sha256_file(path) -> str:
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+def resolve_contract(contract: str = "", walker_policy_dir: str = "") -> tuple[Path, str]:
+    """(the contract file to use, its sha256). ``contract`` if given, else ``<walker_policy_dir>/sku2_contract.json`` if
+    given, else the packaged SKU2 contract. Both given: their sha256 must agree (the walker and the driver on one
+    calibration), else ``Refused``."""
+    walker = Path(walker_policy_dir) / WALKER_CONTRACT if walker_policy_dir else None
+    if walker is not None and not walker.is_file():
+        raise Refused(f"walker_policy_dir: no {walker}")
+    path = Path(contract) if contract else walker if walker is not None else Path(CONTRACT_JSON)
+    if not path.is_file():
+        raise Refused(f"contract: no {path}")
+    sha = sha256_file(path)
+    if walker is not None and contract:
+        other = sha256_file(walker)
+        if other != sha:
+            raise Refused(f"the contract {path} (sha256 {sha[:12]}) is not the walker's {walker} (sha256 {other[:12]}): "
+                          "give one of them, or the same file")
+    return path, sha
 
 
 # ---------------------------------------------------------------------------------------------------- the record
@@ -213,11 +331,26 @@ class DriverState:
 
 
 class _DriverRunner(rn.Runner):
-    """The runner, its ``send`` gated by the driver: nothing after an e-stop, nothing ever in publish-only mode."""
+    """The runner, its ``send`` gated by the driver: nothing after an e-stop, nothing ever in publish-only mode (the
+    keepalive is not sent through it)."""
 
     def __init__(self, core: "DriverCore", *a, **k):
         super().__init__(*a, **k)
         self._core = core
+
+    def preflight(self, clear: bool = False) -> None:
+        """The runner's preflight, with this mode's current-loop gain in place of the runner's fixed 0, read back."""
+        link, kpc = self.link, SERVO_MODES[self._core.servo_mode]["kp_current"]
+        orig = link.set_param
+        link.set_param = lambda i, name, value: orig(i, name, kpc if name == "kp_current" else value)
+        try:
+            super().preflight(clear)
+        finally:
+            del link.set_param
+        for i in range(1, 13):
+            got = link.get_param(i, "kp_current")
+            if abs(got - kpc) > 1e-9 + 1e-3 * abs(kpc):
+                raise SystemExit(f"servo {i} kp_current = {got:g}, not {kpc:g} after writing it")
 
     def send(self, dd) -> int:
         core = self._core
@@ -237,7 +370,9 @@ class DriverCore:
                  mount=None, link=None, out=print, *, keep_frames: int = 4000, getup: str = "auto", clear: bool = False,
                  traj_timeout_s: float = 0.5, first_traj_timeout_s: float = 10.0, state_fresh_s: float = 0.1,
                  state_lost_s: float = 0.5, getup_cap_s: float = 20.0, step_clamp_deg: float = 20.0,
-                 ramp_s: float = 1.0, bias_s: float = 1.0):
+                 ramp_s: float = 1.0, bias_s: float = 1.0, detect_s: float = 0.5, warm_s: float = 1.0,
+                 keepalive_hz: float = 50.0, bias_wait_s: float = 10.0, temp_limp_c: float = 80.0,
+                 fault_clear_below_c: float = 55.0, state_gap_s: float = 0.08, servo_mode: str = "pwm"):
         if getup not in ("auto", "off"):
             raise ValueError("getup: 'auto' (probe the firmware) or 'off'")
         self.port, self.baud = port, baud
@@ -251,11 +386,30 @@ class DriverCore:
         self.state_fresh_s, self.state_lost_s, self.getup_cap_s = float(state_fresh_s), float(state_lost_s), float(getup_cap_s)
         self.step_clamp_dd = 10.0 * float(step_clamp_deg)
         self.ramp_s, self.bias_s = float(ramp_s), float(bias_s)
+        self.detect_s, self.warm_s = float(detect_s), float(warm_s)
+        self.bias_wait_s = float(bias_wait_s)
+        self.state_gap_s = float(state_gap_s)        # no STATE for this long while streaming: graceful stop
+        self.temp_limp_dc = 10.0 * float(temp_limp_c)             # 0 or less: no backstop
+        self.fault_clear_below_dc = 10.0 * float(fault_clear_below_c)
+        self.temp_max_dc, self.temp_max_servo, self.cur_max_ma = 0.0, 0, 0.0     # since the link was opened
+        self.temp_now_dc = 0.0                       # the hottest servo in the newest frame
+        self._hot_since: float | None = None
+        self.keepalive_period = 1.0 / max(20.0, float(keepalive_hz))
+        self.firmware_style: str | None = None       # STREAMING or SESSION, once the link is open
+        self.n_keepalive = 0
+        self._keepalive = False                      # send the disarmed keepalive while not armed (session style)
+        self._released = False
+        self._session_t = 0.0                        # when the session was opened (session style)
+        self._ka_run = False
+        self._ka_thread: threading.Thread | None = None
         self.link = link
         self._own_link = link is None
         self.runner: _DriverRunner | None = None
         self.publish_only = True                     # until start(False): nothing may be sent
         self.warnings: list[str] = []
+        self.link_error: str | None = None     # set when the board gave no STATE at bring-up
+        self.servo_mode = servo_mode
+        use_servo_mode(servo_mode)
         self.stop_reason = ""
         self.getup_available: bool | None = None     # None: not probed
         self.getup_note = "not probed"
@@ -265,6 +419,7 @@ class DriverCore:
         self._send_lock = threading.RLock()
         self._arm_lock = threading.Lock()
         self._halted = False
+        self._estopped = False            # latched for the driver's life: an e-stop is never undone by arming
         self._stop_req = threading.Event()
         self._stop_why = "stop"
         self._control_thread: threading.Thread | None = None
@@ -288,7 +443,10 @@ class DriverCore:
         self._gf_tick: int | None = None
         self._yaw = 0.0
         self._imu = (False, 0.0, np.zeros(3), np.zeros(3), (1.0, 0.0, 0.0, 0.0))
+        global present_note
+        present_note = self._warn
         self.frames_processed = 0
+        self.state_gap_max = 0.0          # the longest wait between two STATE frames in the control loop (s)
 
     # ---- reporting --------------------------------------------------------------------------------------------------
     def _warn(self, msg: str) -> None:
@@ -298,13 +456,20 @@ class DriverCore:
     def status(self) -> dict:
         r = self.runner
         rec = self.link.record if self.link is not None else None
-        return {"publish_only": self.publish_only, "streaming": self.streaming, "getup_available": self.getup_available,
+        return {"publish_only": self.publish_only, "servo_mode": self.servo_mode, "streaming": self.streaming, "firmware_style": self.firmware_style,
+                "keepalive": self._keepalive, "released": self._released, "keepalive_sent": self.n_keepalive,
+                "getup_available": self.getup_available,
                 "getup_note": self.getup_note, "getup_on": self._getup_on, "getups": self.getups,
                 "stop_reason": self.stop_reason, "warnings": list(self.warnings), "sent": self.n_sent,
                 "missing_ticks": self._ob.missing, "frames": self.frames_processed,
+                "state_gap_max_ms": round(self.state_gap_max * 1e3, 1),
+                "crc_errors": self.link.parser.crc_errors if self.link is not None else 0,
+                "tick_gaps": self.link.tick_gaps if self.link is not None else 0,
                 "record_dropped": rec.dropped if isinstance(rec, RollingRecord) else 0,
                 "record_lost": rec.lost if isinstance(rec, RollingRecord) else 0,
-                "gyro_bias": self._bias.tolist(), "tilt_cf_deg": None if r is None else r.tilt_cf}
+                "gyro_bias": self._bias.tolist(), "tilt_cf_deg": None if r is None else r.tilt_cf,
+                "temp_max_c": round(self.temp_max_dc / 10, 1), "temp_max_servo": self.temp_max_servo,
+                "temp_now_c": round(self.temp_now_dc / 10, 1), "cur_max_ma": int(self.cur_max_ma)}
 
     # ---- open, start, close -------------------------------------------------------------------------------------------
     def open(self) -> None:
@@ -316,11 +481,23 @@ class DriverCore:
         self._run = True
         self._state_thread = threading.Thread(target=self._state_loop, name="driver-state", daemon=True)
         self._state_thread.start()
+        self._ka_run = True
+        self._ka_thread = threading.Thread(target=self._keepalive_loop, name="driver-keepalive", daemon=True)
+        self._ka_thread.start()
 
     def start(self, publish_only: bool = True) -> None:
-        """Open and read the link; ``publish_only`` False: arm and stream (``arm``)."""
+        """Open and read the link (and, on the session style, open the session); ``publish_only`` False: arm and stream
+        (``arm``)."""
         if self._state_thread is None:
             self.open()
+        try:
+            self.open_session()
+        except LinkError as exc:
+            if not publish_only:
+                raise Refused(str(exc)) from None
+            self.link_error = str(exc)
+            self._warn(str(exc))
+            return
         if publish_only:
             self.publish_only = True
             self._read_only_checks()
@@ -332,11 +509,96 @@ class DriverCore:
     def close(self) -> None:
         if self.streaming:
             self.stop(wait=True)
+        if self._keepalive and self.firmware_style == SESSION:
+            self._warn(f"no more frames: the board ends the session in about {RELEASE_S:g} s and stands the robot up "
+                       "by itself (the legs move)")
+        self._keepalive = False
+        self._ka_run = False
+        if self._ka_thread is not None:
+            self._ka_thread.join(timeout=1.0)
         self._run = False
         if self._state_thread is not None:
             self._state_thread.join(timeout=1.0)
         if self._own_link and self.link is not None:
             self.link.close()
+
+    # ---- the firmware style, the session, the keepalive ---------------------------------------------------------------
+    def open_session(self) -> None:
+        """Find the firmware style (once: nothing sent while finding out), and on the session style open the session
+        (or reopen it after ``release``): the keepalive on, STATE, then ``warm_s`` before any request. Raises
+        ``LinkError`` when no STATE comes."""
+        link = self.link
+        if self.firmware_style is None:
+            try:
+                link.wait_state(self.detect_s)
+                self.firmware_style = STREAMING
+                self.out("firmware style: streaming (STATE before any frame from the driver)")
+            except LinkError:
+                link.check()
+                self.firmware_style = SESSION
+                self.out("firmware style: session (no STATE before a frame): opening the session with a disarmed frame "
+                         f"(enable 0, flags 0); the keepalive keeps it open; get-up unavailable")
+        if self.firmware_style != SESSION or (self._keepalive and time.monotonic() - self._session_t > self.warm_s):
+            return
+        self._start_keepalive()
+        link.wait_state(3.0)
+        left = self._session_t + self.warm_s - time.monotonic()
+        if left > 0:
+            time.sleep(left)                     # the board answers requests once it has taken the robot
+
+    def _start_keepalive(self) -> None:
+        if not self._keepalive:
+            self._session_t = time.monotonic()
+            self._released = False
+            self._keepalive = True
+            self._send_keepalive()
+
+    def _send_keepalive(self) -> None:
+        link = self.link
+        with self._send_lock:
+            if not self._keepalive or (self.runner is not None and self.runner.armed):
+                return
+            st = link.latest
+            link.set_all(st.pos_dd if st is not None else [1550] * 12, enable=0, flags=0, cur_cap_ma=0)
+            self.n_keepalive += 1
+
+    def _keepalive_loop(self) -> None:
+        nxt = time.monotonic()
+        while self._ka_run:
+            try:
+                if self._keepalive:
+                    self._send_keepalive()
+                elif self.firmware_style == STREAMING and not self._released and not self.streaming:
+                    st = self.link.latest
+                    if st is not None and time.monotonic() - st.t_rx > 1.0 and not (self.runner and self.runner.armed):
+                        self.firmware_style = SESSION
+                        self.getup_available, self.getup_note = False, "session-style firmware: no get-up mode"
+                        self._warn("STATE stopped for 1 s: a session-style firmware (an earlier session ended); "
+                                   "the keepalive opens a new one")
+                        self._start_keepalive()
+            except Exception as exc:     # noqa: BLE001 - a closed port: the reader reports it
+                if self._ka_run:
+                    self.out(f"keepalive: {type(exc).__name__}: {exc}")
+            nxt += self.keepalive_period
+            delay = nxt - time.monotonic()
+            if delay < -self.keepalive_period:
+                nxt = time.monotonic()
+            elif delay > 0:
+                time.sleep(delay)
+
+    def release(self) -> str:
+        """Session style: stop the keepalive, so the board ends the session and stands the robot up by itself. Refused
+        while streaming."""
+        if self.streaming:
+            return "streaming: stop or e-stop first"
+        if self.firmware_style != SESSION or not self._keepalive:
+            return "nothing to release"
+        self._keepalive = False
+        self._released = True
+        msg = (f"released: no more frames; the board stands the robot up by itself in about {RELEASE_S:g} s "
+               "(the legs move)")
+        self._warn(msg)
+        return msg
 
     # ---- checks -----------------------------------------------------------------------------------------------------
     def _read_only_checks(self) -> None:
@@ -345,6 +607,7 @@ class DriverCore:
         try:
             st = link.wait_state(1.0)
         except LinkError as exc:
+            self.link_error = str(exc)
             self._warn(f"no STATE: {exc}")
             return
         if not st.flags & p.ST_IMU_OK:
@@ -378,13 +641,22 @@ class DriverCore:
         self.getup_note = "not probed (publish-only)"
 
     def _measure_bias(self, refuse: bool) -> None:
-        try:
-            self._bias = np.asarray(self.runner.measure_gyro_bias(self.bias_s), dtype=float)
-        except SystemExit as exc:
-            if refuse:
-                raise Refused(str(exc)) from None
-            self._warn(f"gyro bias not measured ({exc}); /imu/data uses no bias correction")
-            self._bias = np.zeros(3)
+        """The gyro's mean over ``bias_s`` of a still robot. When arming (``refuse``) a moving robot is waited for, up
+        to ``bias_wait_s``, then refused."""
+        deadline = time.monotonic() + (self.bias_wait_s if refuse else 0.0)
+        while True:
+            try:
+                self._bias = np.asarray(self.runner.measure_gyro_bias(self.bias_s), dtype=float)
+                break
+            except SystemExit as exc:
+                if refuse and time.monotonic() < deadline and not self._estopped:
+                    self.out("waiting for the robot to be still (gyro bias)")
+                    continue
+                if refuse:
+                    raise Refused(str(exc)) from None
+                self._warn(f"gyro bias not measured ({exc}); /imu/data uses no bias correction")
+                self._bias = np.zeros(3)
+                break
         self._imu_ready = True
 
     def _wait_seq(self, seq: int, timeout: float):
@@ -407,6 +679,10 @@ class DriverCore:
             return self.getup_available
         if self.getup_mode == "off":
             self.getup_available, self.getup_note = False, "off by configuration"
+            return False
+        if self.firmware_style == SESSION:
+            self.getup_available, self.getup_note = False, "session-style firmware: no get-up mode (no probe)"
+            self._warn("get-up disabled: " + self.getup_note + "; a get-up request goes limp")
             return False
         link = self.link
         pos = link.wait_state(1.0).pos_dd
@@ -431,6 +707,34 @@ class DriverCore:
         return echo
 
     # ---- arming -----------------------------------------------------------------------------------------------------
+    def arm_request(self) -> None:
+        """Arm a driver that was started publish-only (sensors first, legs last). A refusal leaves it publish-only."""
+        if self.streaming:
+            return
+        self.publish_only = False
+        try:
+            self.arm()
+        except BaseException:
+            self.publish_only = True
+            raise
+
+    def _clear_for(self, st) -> bool:
+        """Clear the board's latched fault when arming? Always with ``clear``. Otherwise a current or temperature fault
+        (the board's guards, tripped in an earlier run) is cleared once every servo is below ``fault_clear_below_c``;
+        a hot robot and a board fault are refused."""
+        latched = st.flags & (p.ST_FAULTS | p.ST_REJECTED)
+        if self.clear or not latched:
+            return self.clear
+        names = ", ".join(n for b, n in p.FLAG_NAMES.items() if latched & b)
+        if latched & p.ST_FAULT_BOARD:
+            raise Refused(f"fault latched: {names} (servo {st.fault_servo}): look at the board; clear:=true to arm anyway")
+        hot = float(np.max(st.temp_dc))
+        if latched & p.ST_FAULTS and hot >= self.fault_clear_below_dc:
+            raise Refused(f"fault latched: {names} (servo {st.fault_servo}) and the hottest servo is at {hot / 10:.1f} degC: "
+                          f"let the robot rest limp or switched off until it is below {self.fault_clear_below_dc / 10:g} degC")
+        self.out(f"clearing the latched {names} (hottest servo {hot / 10:.1f} degC)")
+        return True
+
     def arm(self) -> None:
         """Probe, preflight, gyro bias, ramp to the stand (its first frame arms), then stream in a thread."""
         if self.publish_only:
@@ -438,19 +742,24 @@ class DriverCore:
         with self._arm_lock:
             if self.streaming:
                 return
+            if self._estopped:
+                raise Refused("e-stopped: this driver stays limp; restart it to arm again")
             self._halted = False
             self._stop_req.clear()
             self.stop_reason = ""
             r = self.runner
             r.armed, r.mode, r.first_seq, r.last_dd, r.stop_reason = False, rn.MODE_WALK, None, None, ""
             try:
+                self.open_session()
                 self.probe_getup()
                 r.warnings = []
-                r.preflight(self.clear)
+                r.preflight(self._clear_for(self.link.wait_state(1.0)))
             except (SystemExit, LinkError) as exc:
                 raise Refused(str(exc)) from None
             self.warnings += [w for w in r.warnings if w not in self.warnings]   # the offsets' warning
             self._measure_bias(refuse=True)
+            if self._estopped:                                   # an e-stop during the session's start or the checks
+                raise Refused("e-stopped while preparing to arm: this driver stays limp")
             r.start_imu()
             with self._tlock:
                 self._target_q = self.map.joint_from_dd(self.c.stand_dd)
@@ -522,12 +831,20 @@ class DriverCore:
         return self.stop_reason
 
     def estop(self) -> None:
-        """Limp now: a DISARM frame, then IDLE; no frame is sent after it until ``arm``."""
+        """Limp now: a DISARM frame at once, then (under the send lock) DISARM and IDLE. No target frame follows it until
+        ``arm``. On the session style the keepalive goes on: the robot stays limp until ``release``."""
+        self._estopped = True
+        self._halted = True
+        self._stop_req.set()
+        self._stop_why = "e-stop"
+        link = self.link
+        st = link.latest
+        link.set_all(st.pos_dd if st is not None else [1550] * 12, enable=0, flags=p.SA_DISARM, cur_cap_ma=0)
         with self._send_lock:
-            self._halted = True
-            self._stop_req.set()
-            self._stop_why = "e-stop"
             self._limp()
+        if self.firmware_style == SESSION and self._keepalive:
+            self.out("e-stop: limp; the keepalive holds the session open so the board does not stand the robot up "
+                     "(release: ~/release)")
 
     # ---- the control thread -----------------------------------------------------------------------------------------
     def _getup_step(self, st, now: float) -> bool:
@@ -578,15 +895,21 @@ class DriverCore:
         link, r = self.link, self.runner
         st = link.latest
         reason = ""
+        self.state_gap_max = 0.0
+        t_prev = time.monotonic()
         try:
             while True:
                 if self._stop_req.is_set():
                     raise rn.StopRun(self._stop_why)
                 try:
-                    st = link.wait_state(0.025, after=st)
+                    st = link.wait_state(self.state_gap_s, after=st)
                 except LinkError as exc:
+                    self.state_gap_max = max(self.state_gap_max, time.monotonic() - t_prev)
                     raise rn.StopRun(f"STATE gap: {exc}") from exc
                 now = time.monotonic()
+                if now - t_prev > self.state_gap_max:
+                    self.state_gap_max = now - t_prev
+                t_prev = now
                 getup = self._getup_step(st, now)
                 t_traj = self._traj_t
                 if t_traj is None:
@@ -625,7 +948,9 @@ class DriverCore:
             self.streaming = False
             self.stop_reason = reason
             gc.unfreeze()
-            self.out(f"driver stopped: {reason}")
+            self.out(f"driver stopped: {reason} (longest STATE interval while streaming "
+                     f"{self.state_gap_max * 1e3:.1f} ms; hottest servo {self.temp_max_dc / 10:.1f} degC (servo "
+                     f"{self.temp_max_servo}), largest current {self.cur_max_ma:.0f} mA since the link opened)")
 
     # ---- the state thread -------------------------------------------------------------------------------------------
     def _process(self, s) -> None:
@@ -670,6 +995,7 @@ class DriverCore:
             for s in new:
                 self._process(s)
             s = new[-1]
+            self._watch_servos(s)
             imu_ok, imu_t, gyro, acc, quat = self._imu
             ds = DriverState(tick=int(s.tick), seq=int(s.seq), stamp=s.t_rx,
                              position=self.map.joint_from_dd(position(s)),
@@ -679,6 +1005,28 @@ class DriverCore:
             with self._scond:
                 self._state = ds
                 self._scond.notify_all()
+
+    def _watch_servos(self, s) -> None:
+        """The hottest servo and the largest current, recorded; any servo above ``temp_limp_c`` for 1 s: limp (the
+        board's own guard counts armed servos only, and a robot holding its stand heats too)."""
+        t = np.asarray(s.temp_dc, dtype=float)
+        t = np.where(t > 1500, 0.0, t)                    # the board ignores such readings too
+        i = int(np.argmax(t))
+        self.temp_now_dc = float(t[i])
+        if t[i] > self.temp_max_dc:
+            self.temp_max_dc, self.temp_max_servo = float(t[i]), i + 1
+        self.cur_max_ma = max(self.cur_max_ma, float(np.max(np.abs(s.cur_ma))))
+        if self.temp_limp_dc <= 0 or t[i] < self.temp_limp_dc or self._estopped:
+            self._hot_since = None
+            return
+        if self._hot_since is None:
+            self._hot_since = s.t_rx
+        elif s.t_rx - self._hot_since >= 1.0:
+            self._warn(f"servo {i + 1} at {t[i] / 10:.1f} degC (limit {self.temp_limp_dc / 10:g}): limp")
+            try:
+                self.estop()
+            except Exception as exc:     # noqa: BLE001
+                self.out(f"limp failed: {type(exc).__name__}: {exc}")
 
     def state(self) -> DriverState | None:
         """The newest converted frame (None before the first)."""

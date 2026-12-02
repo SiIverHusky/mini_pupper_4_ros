@@ -2,14 +2,18 @@
 """driver_node.py's wiring with STUB rclpy and message modules (no ROS here): parameters, topics, rates, the callbacks
 into the core. It does not test rclpy, DDS, QoS or real message types."""
 import sys
+import threading
 import time
 import types
 from types import SimpleNamespace
 
 import numpy as np
+import pytest
 from conftest import C
 
 from mini_pupper_4_driver import core as dc
+from mp4_rl.deploy.mp4link import protocol as p
+from mp4_rl.deploy.runner import runner as rn
 
 
 class _Msg:
@@ -54,6 +58,9 @@ class Node:
     def create_service(self, typ, name, cb):
         self.srvs[name] = cb
 
+    def create_timer(self, period, cb):
+        self.timers = getattr(self, "timers", []) + [(period, cb)]
+
     def get_logger(self):
         return SimpleNamespace(info=STUB.log.append, warn=STUB.log.append, error=STUB.log.append)
 
@@ -88,6 +95,7 @@ def install_stubs(monkeypatch):
     mods["rclpy.node"].Node = Node
     mods["rclpy.time"].Time = Time
     mods["rclpy.executors"].ExternalShutdownException = type("ExternalShutdownException", (Exception,), {})
+    mods["rclpy.executors"].SingleThreadedExecutor = object
     mods["sensor_msgs.msg"].JointState, mods["sensor_msgs.msg"].Imu = JointState, Imu
     mods["std_msgs.msg"].Bool = mods["std_msgs.msg"].String = _Msg
     mods["std_srvs.srv"].Trigger = _Msg
@@ -104,7 +112,7 @@ def make_node(monkeypatch, robot, **params):
     STUB.overrides = {"port": robot.port, **params}
     STUB.log, STUB.ok = [], True
     monkeypatch.setattr(dc.Contract, "load", classmethod(lambda cls, *a, **k: C))
-    node = dn.DriverNode()
+    node = dn.DriverNode(publish_in_process=True)
     return node
 
 
@@ -120,8 +128,9 @@ def test_node_publish_only_topics_and_rates(robot, monkeypatch):
     node = make_node(monkeypatch, robot)
     try:
         assert set(node.pubs) == {"joint_states", "imu/data"}
-        assert set(node.subs) == {"/joint_trajectory_controller/joint_trajectory", "/locomotion/state", "/estop"}
-        assert set(node.srvs) == {"~/stop"} and node.publish_only is True
+        assert set(node.subs) == {"/joint_trajectory_controller/joint_trajectory", "/locomotion/state"}
+        assert set(node.estop_node.subs) == {"/estop"} and node.estop_node.name == "mp4_driver_estop"
+        assert set(node.srvs) == {"~/stop", "~/release"} and node.publish_only is True
         time.sleep(1.6)                               # 1 s gyro bias, then IMU messages
         js, imu = node.pubs["joint_states"].msgs, node.pubs["imu/data"].msgs
         n_js = len(js)
@@ -151,8 +160,82 @@ def test_node_drives_the_core(robot, monkeypatch):
             time.sleep(0.01)
         assert np.array_equal(node.core.targets(), q)
         assert robot.frames[-1][0] == dc.JointMap(C).dd_from_joint(q).astype(int).tolist()
-        node.subs["/estop"](_Msg(data=True))
+        node.estop_node.subs["/estop"](_Msg(data=True))
         time.sleep(0.05)
         assert not node.core.streaming and not robot.armed
+    finally:
+        stop_node(node)
+
+
+def test_node_logs_the_contract_sha_and_refuses_a_walker_mismatch(robot, monkeypatch, tmp_path):
+    from conftest import TEST_CONTRACT_JSON
+    from mp4_rl.common.policy import CONTRACT_JSON
+    (tmp_path / "sku2_contract.json").write_bytes(TEST_CONTRACT_JSON.read_bytes())
+    with pytest.raises(dc.Refused, match="is not the walker's"):
+        make_node(monkeypatch, robot, contract=str(CONTRACT_JSON), walker_policy_dir=str(tmp_path))
+    node = make_node(monkeypatch, robot, walker_policy_dir=str(tmp_path))
+    try:
+        assert any(f"sha256 {dc.sha256_file(TEST_CONTRACT_JSON)}" in s for s in STUB.log)
+    finally:
+        stop_node(node)
+
+
+def test_node_estop_has_its_own_node_and_acts_during_a_stop(session_robot, monkeypatch):
+    f = session_robot
+    monkeypatch.setattr(rn, "HOLD_AFTER_S", 2.0)
+    node = make_node(monkeypatch, f, publish_only=False)
+    try:
+        assert "/estop" not in node.subs and "/estop" in node.estop_node.subs       # spun apart from ~/stop
+        end = time.monotonic() + 8.0
+        while not node.core.streaming and time.monotonic() < end:
+            time.sleep(0.01)
+        assert node.core.streaming and node.core.firmware_style == dc.SESSION
+        traj = _Msg(joint_names=list(dc.JOINT_NAMES), points=[_Msg(positions=list(C.stand_joint_rad))])
+        for _ in range(20):
+            node.subs["/joint_trajectory_controller/joint_trajectory"](traj)
+            time.sleep(0.01)
+        res = _Msg(message="", success=False)
+        th = threading.Thread(target=node.srvs["~/stop"], args=(None, res), daemon=True)
+        th.start()
+        time.sleep(0.5)
+        assert th.is_alive() and f.armed                  # ~/stop still running (ramp, hold)
+        n = len(f.frames)
+        t0 = time.monotonic()
+        node.estop_node.subs["/estop"](_Msg(data=True))
+        while not any(fr[1] & p.SA_DISARM for fr in f.frames[n:]) and time.monotonic() - t0 < 0.5:
+            time.sleep(0.002)
+        assert time.monotonic() - t0 < 0.1 and not f.armed
+        th.join(3.0)
+        assert not th.is_alive() and res.success
+        time.sleep(2.5)
+        assert "re-stand" not in f.names() and f.mode() == "limp"
+        rel = _Msg(message="", success=False)
+        node.srvs["~/release"](None, rel)
+        assert rel.success and "stands the robot up" in rel.message
+        end = time.monotonic() + 3.0
+        while "re-stand" not in f.names() and time.monotonic() < end:
+            time.sleep(0.02)
+        assert "re-stand" in f.names()
+    finally:
+        stop_node(node)
+
+
+def test_node_arms_on_request(robot, monkeypatch):
+    """arm_on_request: publish-only first, then ~/arm arms in its own thread and the service answers at once."""
+    node = make_node(monkeypatch, robot, arm_on_request=True)
+    try:
+        assert "~/arm" in node.srvs and node.publish_only
+        deadline = time.monotonic() + 8.0
+        while not any("sensors up" in str(m) for m in STUB.log) and time.monotonic() < deadline:
+            time.sleep(0.05)
+        assert not node.core.streaming and not robot.armed_seen
+        res = node.srvs["~/arm"](None, SimpleNamespace(success=False, message=""))
+        assert res.success and "arming" in res.message
+        deadline = time.monotonic() + 10.0
+        while not node.core.streaming and time.monotonic() < deadline:
+            time.sleep(0.05)
+        assert node.core.streaming and robot.armed_seen, STUB.log[-3:]
+        node.timers[0][1]()
+        assert any("servos: hottest" in str(m) for m in STUB.log)
     finally:
         stop_node(node)
