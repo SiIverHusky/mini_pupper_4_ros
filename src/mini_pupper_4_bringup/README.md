@@ -238,7 +238,9 @@ The start:
 5. at the end stops the driver gracefully and saves the map.
 
 Ctrl-C cancels the goal and turns the servos off; the robot then stays limp
-until you press Enter, and the servo board stands it up about 2 s later. Keep
+until you press Enter, and the servo board stands it up about 2 s later. If the
+driver does not confirm the e-stop within 2 s, the start stops everything at
+once and the board stands the robot up about 2 s later: hold the robot. Keep
 an e-stop open in a second terminal (every Enter turns the servos off), and
 use `cancel_goal.sh` to give up one goal without ending the start:
 
@@ -263,6 +265,9 @@ python3 $S/turn_test.py turns.json after_walk
 
 ## Known limitations
 
+- The classic gait has not navigated on a real robot yet. The stop boxes in
+  `config/nav2_classic_robot.yaml` are narrower than the body (from the
+  simulated course): widen them before the classic gait navigates on a robot.
 - The classic gait often stops on the mound when it is given a single goal
   past it. Give it waypoints along the passages' centre lines with
   `NavigateThroughPoses`, as `course_run`'s `steps_route` does.
