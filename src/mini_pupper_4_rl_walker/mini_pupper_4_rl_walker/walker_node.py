@@ -5,7 +5,8 @@ get-up: after a fall the get-up policy takes over until the robot stands, then t
 Subscribes  /cmd_vel (geometry_msgs/Twist), /joint_states (200 Hz), /imu/data (orientation, gyro, accelerometer)
 Publishes   /joint_trajectory_controller/joint_trajectory (trajectory_msgs/JointTrajectory, one point, 50 Hz),
             /locomotion/state (std_msgs/String: standing, walking, fallen, getting_up)
-Commands are clipped to the walker's trained range: 0.12 m/s forward and back, 0.08 m/s sideways, 0.6 rad/s.
+Commands are clipped to the walker's trained range: 0.12 m/s forward and back (``vx_max`` raises the forward cap up to
+0.20 m/s), 0.08 m/s sideways, 0.6 rad/s.
 A non-finite command is replaced by zero. With no command for ``command_timeout`` seconds the command is zero and the
 walker stands and balances.
 Falls and get-ups follow the robot runner's rules (``getup.Locomotion``). While the robot is fallen or getting up,
@@ -13,6 +14,7 @@ cmd_vel is ignored. "fallen" means lying (tilted over 60 degrees during a get-up
 seconds in one get-up, or a fall after ``getup_max`` get-ups); after giving up the node sends nothing more and the
 robot holds its last targets. ``getup_max`` 0: the first fall ends walking.
 """
+import collections
 import math
 import os
 from pathlib import Path
@@ -24,11 +26,11 @@ from geometry_msgs.msg import Twist
 from rclpy.duration import Duration
 from rclpy.node import Node
 from sensor_msgs.msg import Imu, JointState
-from std_msgs.msg import String
+from std_msgs.msg import Bool, String
 from trajectory_msgs.msg import JointTrajectory, JointTrajectoryPoint
 
 from .getup import Locomotion, WALK
-from .walker import Walker, shape_turn
+from .walker import VX_MAX, Walker, climb, shape_turn
 
 JOINT_NAMES = [f"{leg}_{j}" for leg in ("front_right", "front_left", "back_right", "back_left")
                for j in ("hip_joint", "leg_upper_joint", "leg_lower_joint")]
@@ -54,6 +56,17 @@ class WalkerNode(Node):
         # turn_creep (m/s): a slight forward speed added to a turn on the spot; 0: off.
         self.declare_parameter("turn_wz", 0.0)
         self.declare_parameter("turn_creep", 0.0)
+        # climb_vx (m/s): while the body's tilt, averaged over 1 s, is above climb_tilt_deg (on a step or a slope; the gait
+        # alone stays under about 8 deg), any nonzero forward-or-turn command walks forward at least this fast, until the
+        # average falls 2 deg below the threshold; 0: off.
+        self.declare_parameter("climb_vx", 0.0)
+        self.declare_parameter("climb_tilt_deg", 9.0)
+        # burst_vx (m/s): when the odometry's stall watch reports a walk in place (topic stall), forward commands are sent
+        # at least this fast for burst_s seconds, once per stall (0: off)
+        self.declare_parameter("burst_vx", 0.0)
+        self.declare_parameter("burst_s", 3.0)
+        # vx_max (m/s): the forward speed cap; the walker was trained on forward commands up to 0.20 (0.12: its base range)
+        self.declare_parameter("vx_max", 0.12)
         self.declare_parameter("trajectory_topic", "/joint_trajectory_controller/joint_trajectory")
         gp = lambda n: self.get_parameter(n).value  # noqa: E731
         self.loco = Locomotion(gp("policy_dir"), gp("getup_policy_dir"), timeout_s=float(gp("getup_timeout")),
@@ -63,6 +76,14 @@ class WalkerNode(Node):
         self.timeout = float(self.get_parameter("command_timeout").value)
         self.turn_creep = float(self.get_parameter("turn_creep").value)
         self.turn_wz = float(self.get_parameter("turn_wz").value)
+        self.climb_vx = float(self.get_parameter("climb_vx").value)
+        self.vx_cap = min(0.20, float(self.get_parameter("vx_max").value))
+        self.climb_tilt = float(self.get_parameter("climb_tilt_deg").value)
+        self.climbing = False
+        self.burst_vx = float(self.get_parameter("burst_vx").value)
+        self.burst_s = float(self.get_parameter("burst_s").value)
+        self.burst_until = None
+        self.tilts = collections.deque(maxlen=50)          # 1 s of 20 ms ticks
         self.cmd = np.zeros(3)
         self.spin = False
         self.cmd_time = None
@@ -73,15 +94,26 @@ class WalkerNode(Node):
         self.pub = self.create_publisher(JointTrajectory, self.get_parameter("trajectory_topic").value, 10)
         self.pub_state = self.create_publisher(String, "locomotion/state", 10)
         self.create_subscription(Twist, "cmd_vel", self.on_cmd, 10)
+        if self.burst_vx:
+            self.create_subscription(Bool, "stall", self.on_stall, 10)
+            self.get_logger().info(f"burst: {self.burst_vx:g} m/s forward for {self.burst_s:g} s at a stall")
         self.create_subscription(JointState, "joint_states", self.on_joints, 50)
         self.create_subscription(Imu, "imu/data", self.on_imu, 20)
         self.timer = self.create_timer(0.02, self.tick)
+        if self.climb_vx:
+            self.get_logger().info(f"climb: at least {self.climb_vx:g} m/s forward while tilted over "
+                                   f"{self.climb_tilt:g} deg (1 s mean)")
         if self.turn_wz:
             self.get_logger().info(f"turn on the spot at {self.turn_wz:g} rad/s or faster")
         if self.turn_creep:
             self.get_logger().info(f"turn creep {self.turn_creep:g} m/s added to pure turn commands")
         self.get_logger().info(f"RL walker ready: {self.get_parameter('policy_dir').value}; send geometry_msgs/Twist "
                                "to cmd_vel (limits 0.12 m/s, 0.08 m/s sideways, 0.6 rad/s; 1.2 rad/s on the spot)")
+
+    def on_stall(self, msg: Bool):
+        if msg.data:
+            self.burst_until = self.get_clock().now() + Duration(seconds=self.burst_s)
+            self.get_logger().info(f"burst: {self.burst_vx:g} m/s for {self.burst_s:g} s")
 
     def on_cmd(self, msg: Twist):
         if self.loco.mode != WALK:          # fallen or getting up: commands are ignored
@@ -117,7 +149,21 @@ class WalkerNode(Node):
         now = self.get_clock().now()
         if self.loco.mode != WALK or self.cmd_time is None or now - self.cmd_time > Duration(seconds=self.timeout):
             self.cmd[:] = 0
-        q = self.loco.step(self.gyro, -self.up, self.cmd, now.nanoseconds * 1e-9, spin=self.spin)
+        cmd, spin = self.cmd, self.spin
+        if self.climb_vx:
+            self.tilts.append(math.degrees(math.acos(max(-1.0, min(1.0, float(self.up[2]))))))
+            tilt = sum(self.tilts) / len(self.tilts)
+            cmd, climbing = climb(self.cmd, tilt, self.climb_vx,
+                                  self.climb_tilt - 2.0 if self.climbing else self.climb_tilt)
+            spin = spin and not climbing
+            if climbing != self.climbing:
+                self.get_logger().info(f"climb {'on' if climbing else 'off'} (tilt {tilt:.1f} deg)")
+                self.climbing = climbing
+        self.walker.vx_max = self.vx_cap
+        if self.burst_until is not None and now < self.burst_until and cmd[0] > 0.01:
+            cmd = np.array([max(float(cmd[0]), self.burst_vx), float(cmd[1]), float(cmd[2])])
+            self.walker.vx_max = max(self.vx_cap, self.burst_vx)
+        q = self.loco.step(self.gyro, -self.up, cmd, now.nanoseconds * 1e-9, spin=spin)
         state = self.loco.state()
         self.pub_state.publish(String(data=state))
         if state != self.last_state:

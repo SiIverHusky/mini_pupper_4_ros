@@ -32,6 +32,16 @@ def shape_turn(cmd, turn_wz=0.0, creep=0.0):
     return np.array([vx, vy, wz])
 
 
+def climb(cmd, tilt_deg, climb_vx=0.0, tilt_min_deg=5.0):
+    """On an obstacle (body tilted more than ``tilt_min_deg``), any nonzero command walks forward at least ``climb_vx``
+    m/s, keeping its turn: a turn on the spot doesn't get a robot over a step. Backing up stays backing up.
+    Returns (command, climbing)."""
+    vx, vy, wz = (float(v) for v in cmd)
+    if climb_vx and tilt_deg > tilt_min_deg and vx > -1e-3 and (abs(vx) > 1e-3 or abs(vy) > 1e-3 or abs(wz) > 1e-3):
+        return np.array([max(vx, climb_vx), vy, wz]), True
+    return np.array([vx, vy, wz]), False
+
+
 class Walker:
     def __init__(self, policy_dir: str):
         self.policy = NumpyPolicy(Path(policy_dir) / "policy.npz")
@@ -85,18 +95,21 @@ class Walker:
         return abs(float(cmd[0])) < 0.01 and abs(float(cmd[1])) < 0.01
 
     @staticmethod
-    def clip_command(cmd, spin=None):
-        """Clip to the trained range; ``spin`` (default: from ``cmd``) allows the faster turns on the spot."""
+    def clip_command(cmd, spin=None, vx_max=VX_MAX):
+        """Clip to the trained range; ``spin`` (default: from ``cmd``) allows the faster turns on the spot; ``vx_max``
+        a faster forward walk (a short burst at an obstacle: the walker was trained to 0.20 m/s on flat and rough ground,
+        to 0.12 on stairs)."""
         vx, vy, wz = (float(v) for v in cmd)
         spin = Walker.is_spin(cmd) if spin is None else spin
         w = SPIN_WZ_MAX if spin else WZ_MAX
-        return np.array([np.clip(vx, -VX_MAX, VX_MAX), np.clip(vy, -VY_MAX, VY_MAX), np.clip(wz, -w, w)])
+        return np.array([np.clip(vx, -VX_MAX, vx_max), np.clip(vy, -VY_MAX, VY_MAX), np.clip(wz, -w, w)])
 
     def step(self, gyro, gravity, cmd, spin=None):
         """One 20 ms decision: joint targets (URDF convention)."""
         if self.latest is None:
             return self.stand_targets()
-        obs = P.assemble_observation(np.asarray(gyro, float), np.asarray(gravity, float), self.clip_command(cmd, spin),
+        obs = P.assemble_observation(np.asarray(gyro, float), np.asarray(gravity, float),
+                                     self.clip_command(cmd, spin, getattr(self, "vx_max", VX_MAX)),
                                      self.latest - self.decoder.obs_offset, self.velocity.velocity(),
                                      self.decoder.prev_action)
         action = self.policy(self.history(obs))
