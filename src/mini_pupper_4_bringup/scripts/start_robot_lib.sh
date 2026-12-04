@@ -64,22 +64,41 @@ stop_pids() {  # PID...: SIGINT, then SIGTERM, then SIGKILL, waiting on these PI
   done
 }
 stop_all() { stop_pids "${PIDS[@]}"; PIDS=(); }
-estop() { python3 "$HERE/estop.py" --now >> "$OUT/estop.log" 2>&1 && say "e-stop sent" || say "e-stop: no driver listening"; }
+estop_confirmed() {   # N: the driver has logged more e-stop lines than N
+  [ "$(grep -c 'mp4_driver\]: e-stop' "$LOG" 2>/dev/null)" -gt "$1" ]
+}
+estop() {   # the e-stop file first (no ROS discovery needed), then the /estop topic; true once the driver confirms
+  local n0 i
+  n0=$(grep -c 'mp4_driver\]: e-stop' "$LOG" 2>/dev/null); n0=${n0:-0}
+  if [ -n "${ESTOP_FILE:-}" ]; then
+    touch "$ESTOP_FILE"
+    for i in $(seq 1 8); do estop_confirmed "$n0" && { say "e-stop confirmed by the driver"; return 0; }; sleep 0.25; done
+    say "WARN the driver did not confirm the e-stop file within 2 s: trying the /estop topic"
+  fi
+  python3 "$HERE/estop.py" --now >> "$OUT/estop.log" 2>&1 || say "WARN /estop: no driver found by discovery"
+  for i in $(seq 1 8); do estop_confirmed "$n0" && { say "e-stop confirmed by the driver"; return 0; }; sleep 0.25; done
+  grep -q "driver stopped" "$LOG" 2>/dev/null && { say "the driver had already stopped"; return 0; }
+  return 1
+}
 
 finish() {
   local code=$?
-  trap - EXIT INT TERM
+  trap - EXIT TERM
   trap '' PIPE                 # never die half-way through the cleanup
   if [ "$ARMED_ONCE" = 1 ]; then
-    estop
+    # a second Ctrl-C while the e-stop is being confirmed: stop everything at once
+    trap 'say "second Ctrl-C: stopping everything NOW (the robot goes limp, then the board stands it up about 2 s later)"; stop_all; echo "INTERRUPTED (second Ctrl-C)" > "$OUT/RESULT.txt"; exit 130' INT
     # "limp" only if the driver says so (its log); else stop everything now: the servos then go limp as the driver exits
-    local i limp=0
-    for i in 1 2 3 4 5 6 7 8; do grep -q "e-stop\|driver stopped" "$LOG" 2>/dev/null && { limp=1; break; }; sleep 0.25; done
-    [ $limp = 1 ] || { say "the driver did not confirm the e-stop: stopping everything NOW (the robot goes limp, then the board stands it up about 2 s later)"; stop_all; }
-    trap '' INT              # a second Ctrl-C must not skip the cleanup below
+    if ! estop; then
+      say "the driver did not confirm the e-stop: stopping everything NOW (the robot goes limp, then the board stands it up about 2 s later)"
+      stop_all
+    fi
+    trap '' INT              # from here a Ctrl-C must not skip the cleanup below
     # the driver keeps the robot limp while it runs; when it stops, the board stands the robot up by itself about 2 s later
-    { read -r -t 600 -p "[$(date +%H:%M:%S)] The robot is limp. Hold it or lift it onto the stand, hands clear of the legs, then Enter: it will stand itself up " _ </dev/tty; } 2>/dev/null || true
+    say "The robot is limp (for up to 10 min). Hold it or lift it onto the stand, hands clear of the legs, then Enter: it will stand itself up"
+    read -r -t 600 _ </dev/tty 2>/dev/null || say "10 min passed: ending the hold (the board stands the robot up)"
   fi
+  trap - INT
   stop_all
   [ $code -eq 0 ] && RESULT=PASS
   echo "$RESULT (exit $code)" > "$OUT/RESULT.txt"

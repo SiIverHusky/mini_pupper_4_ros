@@ -7,23 +7,34 @@
 # (the servo board holds the robot's stand), then, when Nav2 is ready, one "hands off, Enter": the driver arms and the
 # robot follows the walker. Goals are in the map's frame, which starts at the robot's start pose: x ahead, y to the left,
 # metres.
-# Stops: Ctrl-C here (the goal is cancelled, the servos go limp), or Enter in the e-stop terminal (estop.py).
+# Stops: Ctrl-C here (the goal is cancelled, the servos go limp), or Enter in the e-stop terminal (estop.py). The start's
+# own e-stop is a file the driver watches (no ROS discovery needed), confirmed from the driver's log; the /estop topic
+# is the fallback.
 # To give up one goal and keep going: bash cancel_goal.sh in another terminal (the robot stops; the next goal is asked).
 # At the end the robot is limp until you press Enter; it then stands itself up (the board does that, about 2 s later).
 # Settings (environment):
 #   POLICIES     this robot's policy export (walker/, getup/ with its calibration); default: the packaged policies
 #   SCALE        this robot's odometry scale (default 1.0)        GAIT         rl (default) or classic
-#   NAV=slopes   the Nav2 file that never turns on the spot (config/nav2_<gait>_robot_slopes.yaml), for slopes
+#   NAV=X        the Nav2 file config/nav2_<gait>_robot_X.yaml instead of the default: slopes (never turns on the
+#                spot, for slopes), fast (the RL walker at 0.12 m/s instead of 0.10)
+#   SERVO_MODE   current (default: the servo board's walking preset) or pwm (the gains the policies were identified with)
+#   STALL        the odometry's stall watch: log (default: log a walk in place), on (Nav2 then backs up and tries
+#                again) or off
+#   BURST_VX     forward speed (m/s) the RL walker sends for 3 s when a stall is reported (default 0: off)
+#   VX_MAX       the RL walker's and the odometry's forward speed cap (m/s; default 0.12, up to 0.20)
+#   CLIMB_VX     forward speed (m/s) the RL walker keeps while tilted on an obstacle (default 0: off)
 #   TURN_WZ      the slowest turn on the spot the RL walker sends (rad/s; the launch default 1.0; 0: as Nav2 commands)
 #   TURN_CREEP   forward speed added to a turn on the spot (m/s; default 0)
-#   SERVO_MODE   pwm (the launch default: the gains the policies were identified with) or current (the board's walk preset)
 #   BAG=0        no ros2 bag recording        GOAL_TIMEOUT  seconds per goal (default 180)
 #   ACCEPT_S     seconds to wait for Nav2 to start a goal before sending it once more (default 20)
+#   RESEND_M     a goal Nav2 reports reached but SLAM puts more than this far away (m; default 0.15) is sent once more;
+#                0: never
 #   NO_RT=1      walk without real-time priority (not recommended)
 #   PORT, LIDAR_PORT, LIDAR=false, MP4_WS (the workspace, default ~/ros2_ws), MP4_RUNS (the logs, default ~/mp4_runs)
 set -u
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd); . "$HERE/start_robot_lib.sh"
 SCALE=${SCALE:-1.0}; GAIT=${GAIT:-rl}
+SERVO_MODE=${SERVO_MODE:-current}
 begin
 GOAL_PID=
 trap '[ -n "${GOAL_PID:-}" ] && kill -INT "$GOAL_PID" 2>/dev/null; rm -f "$OUT/goal.pid"; say "interrupted"; exit 130' INT TERM HUP
@@ -34,7 +45,7 @@ n=$(python3 -B "$HERE/count_publishers.py" /joint_trajectory_controller/joint_tr
 [ "${n:-0}" = 0 ] || fail "a locomotion node is already running (${n} joint-target publisher): stop the other stack first (ros2 node list)"
 echo "scale: $SCALE" > "$OUT/scale.txt"
 
-LOG="$OUT/stack.log"
+LOG="$OUT/stack.log"; ESTOP_FILE="$(cd "$OUT" && pwd)/ESTOP"   # the driver goes limp when this file exists
 MORE=()                                      # launch arguments that may be absent (an empty value is refused)
 if [ -n "${NAV:-}" ]; then
   NAVP=$(ros2 pkg prefix mini_pupper_4_bringup)/share/mini_pupper_4_bringup/config/nav2_${GAIT}_robot_$NAV.yaml
@@ -44,9 +55,12 @@ fi
 [ -n "$POLICIES" ] && MORE+=("policies:=$POLICIES")
 [ -n "${TURN_CREEP:-}" ] && MORE+=("turn_creep:=$TURN_CREEP")
 [ -n "${TURN_WZ:-}" ] && MORE+=("turn_wz:=$TURN_WZ")
-[ -n "${SERVO_MODE:-}" ] && MORE+=("servo_mode:=$SERVO_MODE")
+[ -n "${CLIMB_VX:-}" ] && MORE+=("climb_vx:=$CLIMB_VX")
+[ -n "${BURST_VX:-}" ] && MORE+=("burst_vx:=$BURST_VX")
+[ -n "${VX_MAX:-}" ] && MORE+=("vx_max:=$VX_MAX")
+MORE+=("stall:=${STALL:-log}" "estop_file:=$ESTOP_FILE")
 start_bg stack ros2 launch mini_pupper_4_bringup stack.launch.py gait:="$GAIT" scale:="$SCALE" "${MORE[@]}" \
-  port:="$PORT" lidar:="${LIDAR:-true}" rviz:=false
+  port:="$PORT" lidar:="${LIDAR:-true}" servo_mode:="$SERVO_MODE" rviz:=false
 DRIVER_PID=$LAST_PID
 wait_log "$LOG" "sensors up (not armed)\|not started:\|bring-up failed" 40 || fail "the driver did not report within 40 s (stack.log)"
 grep -E "not started:|bring-up failed|WARNING|NO real-time" "$LOG" | sed 's/^/   /'
@@ -55,7 +69,8 @@ grep -q "arming would be refused" "$LOG" && fail "the driver would refuse to arm
 say "$(grep -o "'temp_now_c': [0-9.]*" "$LOG" | tail -1 | sed "s/'temp_now_c': /hottest servo: /") degC"
 if [ "${BAG:-1}" = 1 ]; then   # before arming: a new ROS process stalls the others for about a third of a second on the Pi
   start_bg bag ros2 bag record -o "$OUT/bag" /tf /tf_static /odom /scan /scan_raw /joint_states /cmd_vel /cmd_vel_nav /cmd_vel_smoothed \
-    /imu/data /locomotion/state /plan /goal_pose /map /collision_monitor_state /joint_trajectory_controller/joint_trajectory
+    /imu/data /global_costmap/costmap /locomotion/state /plan /goal_pose /map /collision_monitor_state \
+    /joint_trajectory_controller/joint_trajectory /stall
   BAG_PID=$LAST_PID
 fi
 start_bg load bash -c 'while true; do echo "== $(date +%H:%M:%S) $(vcgencmd measure_temp 2>/dev/null)"; top -b -d 2 -n 2 -w 160 | awk "/^top -/{n++} n==2" | head -16; sleep 3; done'
@@ -98,6 +113,7 @@ while true; do
   read -r QZ QW GHD < <(python3 -c "import math,sys; x,y=float(sys.argv[1]),float(sys.argv[2]); h=sys.argv[3]; a=math.radians(float(h)) if h else (math.atan2(y,x) if (x or y) else 0.0); print(round(math.sin(a/2),4), round(math.cos(a/2),4), round(math.degrees(a),1))" "$GX" "$GY" "${GH:-}")
   driver_streaming || { why; fail "the driver is not streaming: no goal sent (stack.log)"; }
   say "goal $G: ($GX, $GY), heading $GHD deg"
+  for ATT in 1 2; do    # ATT 2: the goal sent once more after a short arrival (below)
   # in the background, so that Ctrl-C reaches this script at once; SIGINT makes the sender cancel the goal in Nav2.
   # Nav2 can fail to take a goal ("Failed to send goal response"): if the navigator doesn't log "Begin navigating" within
   # ACCEPT_S seconds (the sender itself takes 6-10 s to start on the Pi), the sender is stopped and the goal sent once more.
@@ -123,14 +139,33 @@ while true; do
   RES=$(grep -o "Goal finished with status: [A-Z]*" "$OUT/goal_$G.txt" | tail -1)
   [ -z "$RES" ] && [ -f "$OUT/goal.cancelled" ] && RES="cancelled from outside (cancel_goal.sh)"; rm -f "$OUT/goal.cancelled"
   say "goal $G: ${RES:-no result (timeout ${GOAL_TIMEOUT:-180} s)}"
-  # where Nav2 thinks the robot is: read from the goal's last feedback, not asked of a new ROS process
-  echo "goal $G ($GX, $GY, heading $GHD): ${RES:-timeout}; map pose at the end $(python3 - "$OUT/goal_$G.txt" <<'PY'
-import re, sys
+  # where Nav2 thinks the robot is: read from the goal's last feedback (SLAM's map pose), not asked of a new ROS process;
+  # with its distance from the goal ("?" without feedback)
+  read -r EX EY DIST < <(python3 - "$OUT/goal_$G.txt" "$GX" "$GY" <<'PY'
+import math, re, sys
 t = open(sys.argv[1]).read()
 m = re.findall(r"current_pose:.*?position:\s*x: ([-0-9.e]+)\s*y: ([-0-9.e]+)", t, re.S)
-print("(%.3f, %.3f)" % tuple(map(float, m[-1])) if m else "?")
+if m:
+    x, y = map(float, m[-1]); print("%.3f %.3f %.3f" % (x, y, math.hypot(x - float(sys.argv[2]), y - float(sys.argv[3]))))
+else:
+    print("? ? ?")
 PY
-)" >> "$OUT/goals.txt"
+)
+  echo "goal $G ($GX, $GY, heading $GHD): ${RES:-timeout}; map pose at the end ($EX, $EY)" >> "$OUT/goals.txt"
+  # A false arrival: Nav2's controller judges arrival on the odometry, which counts a walk in place; SLAM's pose is the
+  # better witness. SUCCEEDED but more than RESEND_M from the goal: "SHORT", and the goal is sent once more.
+  if [ $ATT = 1 ] && [ "$RES" = "Goal finished with status: SUCCEEDED" ] && [ "$DIST" != "?" ] && \
+     python3 -c "import sys; r=float(sys.argv[2]); sys.exit(0 if r > 0 and float(sys.argv[1]) > r else 1)" "$DIST" "${RESEND_M:-0.15}"; then
+    driver_estopped && fail "the driver took an e-stop"
+    driver_streaming || { why; fail "the driver stopped streaming during goal $G (stack.log): no resend"; }
+    say "goal $G: SHORT: SUCCEEDED but SLAM puts the robot $DIST m from the goal; sending it once more"
+    echo "goal $G: SHORT ($DIST m from the goal), sent once more" >> "$OUT/goals.txt"
+    mv "$OUT/goal_$G.txt" "$OUT/goal_${G}_short.txt"
+    continue
+  fi
+  [ "$RES" = "Goal finished with status: SUCCEEDED" ] && [ "$DIST" = "?" ] && echo "goal $G: SUCCEEDED with no feedback pose: unverified" >> "$OUT/goals.txt"
+  break
+  done
   driver_estopped && fail "the driver took an e-stop"
   driver_streaming || { why; fail "the driver stopped streaming during goal $G (stack.log): the robot did not walk the rest of it"; }
 done

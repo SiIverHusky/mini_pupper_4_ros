@@ -31,6 +31,7 @@ MAKEFLAGS=-j2 colcon build --symlink-install --cmake-args -DBUILD_TESTING=OFF
 set +u; source install/setup.bash; set -u
 ros2 pkg list | grep -E 'mini_pupper_4|ldlidar'
 ros2 pkg list | grep -qx ldlidar_stl_ros2 || echo 'FAIL: ldlidar_stl_ros2 not built (the lidar layer needs it)'
+ros2 pkg list | grep -qx mini_pupper_4_nav_plugins || echo 'FAIL: mini_pupper_4_nav_plugins not built (the robot Nav2 files need it)'
 python3 -c "import mp4_sim, mp4_rl, serial; print('python packages ok')"
 # Real-time priority for the driver and the walker without sudo at every start: an rtprio limit for this user (with the
 # Pi busy, a driver without it can miss the servo board's 100 ms watchdog). Applies to logins made after this: log out
