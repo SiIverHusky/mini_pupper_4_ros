@@ -1,6 +1,9 @@
-# SLAM Toolbox parameters for the robot: mini_pupper_4_mujoco/config/slam_maze.yaml (walls from 0.02 m, 2.5 cm cells,
-# a sharper scan-matching search) with SLAM Toolbox's default scan-matching window, 0.5 m. On steps the walked odometry
-# over-counts, and the maze file's 0.2 m window let the map drift 0.3 m; the wider window lets scan matching correct it.
+# SLAM Toolbox parameters for narrow passages, on the robot and in simulation: mini_pupper_4_navigation's
+# slam_toolbox.yaml with walls seen from 0.02 m (the LD06's own minimum; from 0.12 m a wall alongside in a 0.35 m
+# passage is dropped), 2.5 cm cells and a sharper scan-matching search, in SLAM Toolbox's default 0.5 m window. In the
+# flat layouts of walls this keeps the map pose within about 2 cm of the truth on average, against 4-12 cm with the
+# default file. On steps the walked odometry over-counts; with a 0.2 m window the map drifted 0.3 m there, and the
+# wider window lets scan matching correct it.
 slam_toolbox:
   ros__parameters:
     use_lifecycle_manager: true
