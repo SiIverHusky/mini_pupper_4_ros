@@ -19,7 +19,8 @@ FLAT = ("maze_walls", "u_maze", "grid35", "grid30")
 
 
 def test_tables():
-    assert list(course.LAYOUTS) == ["maze", "maze_walls", "maze_steps", "u_maze", "grid35", "grid30"]
+    assert list(course.LAYOUTS) == ["maze", "maze_walls", "maze_steps", "maze_stairs", "maze_stairs3", "maze_pillar_a",
+                                    "maze_pillar_b", "maze_pillar_c", "u_maze", "grid35", "grid30"]
     assert all(course.LAYOUTS[n].starts is course.STARTS for n in ("maze", "maze_walls", "maze_steps"))
     for name in ("u_maze", "grid35", "grid30"):
         L = course.LAYOUTS[name]

@@ -44,8 +44,9 @@ def generate_launch_description():
     return LaunchDescription([
         DeclareLaunchArgument("locomotion", default_value="rl", description="rl (the RL walker) or stanford"),
         DeclareLaunchArgument("layout", default_value="maze",
-                              description="maze, or maze_steps (no ridge or mound), or a flat layout of walls only: "
-                                          "maze_walls, u_maze, grid35, grid30 (see LAYOUTS in course.py)"),
+                              description="maze, or maze_steps (no ridge or mound), maze_stairs, maze_stairs3, "
+                                          "maze_pillar_a/b/c (a staircase, in a room), or a flat layout of walls "
+                                          "only: maze_walls, u_maze, grid35, grid30 (see LAYOUTS in course.py)"),
         DeclareLaunchArgument("spawn", default_value="left_top",
                               description="start pose, one of the layout's starts. The maze's: left_top, left_bottom, "
                                           "left_bottom_north, maze_launch, or wall_nose, wall_side, wall_mid, "

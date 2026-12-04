@@ -16,9 +16,13 @@ In mesh coordinates (mm):
     platform   60 mm high, x 1100-1450, the whole depth: the goal
 
 Layouts (``LAYOUTS``, ``get_layout``, ``add_layout``): ``maze`` is the course above; ``maze_steps`` is the maze without
-the ridge and the mound (walls, steps, platform), with a goal at the platform's far end. The others are flat floors
-with 250 mm high, 25 mm thick walls and nothing else: ``maze_walls`` (the maze's walls only), ``u_maze`` (a U of two
-0.35 m arms), ``grid35`` and ``grid30`` (small mazes on a grid of 0.35 m and 0.30 m cells).
+the ridge and the mound (walls, steps, platform), with a goal at the platform's far end; ``maze_stairs`` is the same
+with a staircase of four 50 mm treads and risers of 20, 10, 10 and 10 mm (then the platform's 10 mm edge), and
+``maze_stairs3`` with a 30 mm first riser (a step the RL walker should fail); both stand in a room (1 m high walls about
+1.5 m away), as a real course does. ``maze_pillar_a``, ``_b`` and ``_c`` are ``maze_stairs`` with one 50 mm pillar in
+the passages. The others are flat floors with 250 mm high, 25 mm thick walls and nothing else: ``maze_walls`` (the
+maze's walls only), ``u_maze`` (a U of two 0.35 m arms), ``grid35`` and ``grid30`` (small mazes on a grid of 0.35 m and
+0.30 m cells).
 A layout's walls are rectangles in world metres (x0, x1, y0, y1); its starts are (x, y, yaw); its targets are
 (x, y, radius, yaw), yaw None meaning "the direction of travel from the start".
 """
@@ -89,9 +93,13 @@ def _bumps(spec: mujoco.MjSpec) -> None:
                 contype=CONTYPE, conaffinity=CONAFFINITY, group=GROUP, material="obstacle")
 
 
-def add_course(spec: mujoco.MjSpec, steps: bool = True, obstacles: bool = True, bumps: bool = True) -> None:
+def add_course(spec: mujoco.MjSpec, steps: bool = True, obstacles: bool = True, bumps: bool = True,
+               stairs: tuple = (), room: bool = False, pillars: tuple = ()) -> None:
     """The maze. obstacles=False: the walls only (no ridge, mound, steps or platform). bumps=False: no ridge and no
-    mound."""
+    mound. stairs: the tops (mm) of equal-depth steps between x 900 and 1100, in place of the three 15 mm steps.
+    room: 1 m high walls about 1.5 m around the course, as the room a real course stands in (a lidar pitched up on a step
+    sees over the course's walls). pillars: (x, y, size) in mm, x from the left wall and y from the top wall: square
+    pillars as high as the walls."""
     wb = spec.worldbody
     add_materials(spec)
     for name, (x0, x1, y0, y1) in maze_walls_mm().items():
@@ -101,10 +109,20 @@ def add_course(spec: mujoco.MjSpec, steps: bool = True, obstacles: bool = True, 
     if bumps:
         _bumps(spec)
     # Steps. steps=False leaves a gap in front of the platform instead, for tests.
-    if steps:
+    if steps and stairs:
+        d = 200.0 / len(stairs)
+        for i, top in enumerate(stairs):
+            _box(wb, f"step_{i + 1}", 900 + i * d, 900 + (i + 1) * d, -700, -350, 0.0, top / 1000.0, "obstacle")
+    elif steps:
         for i, (x0, x1) in enumerate(((900, 966.7), (966.7, 1033.3), (1033.3, 1100))):
             _box(wb, f"step_{i + 1}", x0, x1, -700, -350, 0.0, 0.015 * (i + 1), "obstacle")
     _box(wb, "platform", 1100, 1450, -700, 0, 0.0, PLATFORM_Z, "goal")
+    for i, (px, py, size) in enumerate(pillars):
+        _box(wb, f"pillar_{i + 1}", px - size / 2, px + size / 2, -py - size / 2, -py + size / 2, 0.0, WALL_H, "obstacle")
+    if room:
+        for name, (x0, x1, y0, y1) in {"room_w": (-1525, -1475, -1900, 1200), "room_e": (2925, 2975, -1900, 1200),
+                                       "room_s": (-1525, 2975, -1900, -1850), "room_n": (-1525, 2975, 1150, 1200)}.items():
+            _box(wb, name, x0, x1, y0, y1, 0.0, 1.0, "wall")
 
 
 def add_floor(spec: mujoco.MjSpec) -> None:
@@ -161,6 +179,9 @@ class Layout:
     passage: float = 0.35       # m: the nominal passage width
     notes: str = ""
     bumps: bool = True          # with obstacles: the ridge and the mound too (maze_steps: False)
+    stairs: tuple = ()          # with obstacles: step tops in mm (empty: the three 15 mm steps)
+    room: bool = False          # with obstacles: walls of a room around the course
+    pillars: tuple = ()         # with obstacles: (x, y, size) mm from the left and top walls (add_course)
 
 
 def _r(v):
@@ -180,13 +201,21 @@ def _facing_wall(wall_ahead: float, room: float) -> float:
 
 
 # --- the maze, and its walls alone
-def _maze_course(name: str, obstacles: bool = True, bumps: bool = True) -> Layout:
+def _maze_course(name: str, obstacles: bool = True, bumps: bool = True, stairs: tuple = (),
+                 pillars: tuple = ()) -> Layout:
     walls = {}
     for n, (x0, x1, y0, y1) in maze_walls_mm().items():
         (ax, ay), (bx, by) = w(x0, y0), w(x1, y1)
         walls[n] = (ax, bx, ay, by)          # not rounded: the same numbers as add_course's boxes
     if obstacles and not bumps:     # scored as a flat layout is (course_run: Nav2 arrived, within the radius)
         targets = {"platform_north": (0.55, 0.15, TARGET_R, math.pi / 2)}   # the platform's far end, facing up its passage
+        if stairs:
+            targets["platform_low"] = (0.55, -0.10, TARGET_R, 0.0)            # the platform, facing along it
+            return Layout(name, walls, STARTS, targets, True,
+                          (("left_top", "platform_low"), ("left_bottom_north", "platform_low")), bumps=False,
+                          stairs=tuple(stairs), room=True, pillars=tuple(pillars),
+                          notes=f"the maze's walls, stairs {stairs} mm, platform, a room around"
+                                + (f", pillars {pillars}" if pillars else ""))
         return Layout(name, walls, STARTS, targets, True, (("left_top", "platform_north"),), bumps=False,
                       notes="the maze without the ridge and the mound: walls, steps, platform")
     if obstacles:       # the maze's scored targets and routes are course_run's own (platform, steps_foot, steps_route)
@@ -314,6 +343,13 @@ LAYOUTS = {
     "maze": _maze_course("maze"),
     "maze_walls": _maze_course("maze_walls", obstacles=False),
     "maze_steps": _maze_course("maze_steps", bumps=False),
+    "maze_stairs": _maze_course("maze_stairs", bumps=False, stairs=(20, 30, 40, 50)),
+    "maze_stairs3": _maze_course("maze_stairs3", bumps=False, stairs=(30, 40, 50, 55)),
+    # maze_stairs with one 50 mm pillar (x, y mm from the left and top walls): just past the lower notch's corner, in
+    # the open middle, and before the stairs
+    "maze_pillar_a": _maze_course("maze_pillar_a", bumps=False, stairs=(20, 30, 40, 50), pillars=((600, 330, 50),)),
+    "maze_pillar_b": _maze_course("maze_pillar_b", bumps=False, stairs=(20, 30, 40, 50), pillars=((750, 500, 50),)),
+    "maze_pillar_c": _maze_course("maze_pillar_c", bumps=False, stairs=(20, 30, 40, 50), pillars=((820, 640, 50),)),
     "u_maze": _u_maze(),
     "grid35": _grid("grid35", 0.35),
     "grid30": _grid("grid30", 0.30),
@@ -339,7 +375,8 @@ def add_layout(spec: mujoco.MjSpec, name: str = "maze", steps: bool = True) -> L
     """Add the layout's shapes to the world (the floor is ``add_floor``'s). ``steps`` is the maze's."""
     layout = get_layout(name)
     if layout.obstacles:
-        add_course(spec, steps=steps, bumps=layout.bumps)
+        add_course(spec, steps=steps, bumps=layout.bumps, stairs=layout.stairs, room=layout.room,
+                   pillars=layout.pillars)
         return layout
     add_materials(spec)
     for wall, (x0, x1, y0, y1) in layout.walls.items():
