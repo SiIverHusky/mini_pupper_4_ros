@@ -24,7 +24,7 @@ trap 'finish $?' EXIT
 echo "Starting the desktop..."
 if ! start_vnc > "$LOG/desktop.log" 2>&1; then
     echo "FAIL: the desktop didn't start. Details: $LOG/desktop.log"
-    echo "      hint: remove the container and make it again (see \"If something went wrong\")"; exit 1
+    echo "      hint: remove the container (docker rm -f <name>) and make it again with docker run"; exit 1
 fi
 echo "Starting the simulator and RViz (this takes under a minute)..."
 setsid ros2 launch mini_pupper_4_bringup sim.launch.py > "$LOG/sim.log" 2>&1 < /dev/null & pids+=($!)
