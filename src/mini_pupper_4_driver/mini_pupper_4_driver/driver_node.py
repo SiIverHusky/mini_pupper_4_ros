@@ -25,7 +25,8 @@ Parameters
   offer ~/arm), rt_priority (0: none; 1-99: SCHED_FIFO for the driver's link, state and control threads; needs an rtprio
   limit or CAP_SYS_NICE, else a warning), temp_limp_c (80: any servo above it for 1 s, armed or holding: limp; 0: off),
   servo_mode ("pwm": the gains the policies were identified with; "current": the servo boards' current loop with the
-  board firmware's walking preset)
+  board firmware's walking preset), estop_file ("": off; a path: limp as soon as that file exists, an e-stop that needs
+  no ROS discovery)
 /estop is taken by a second node (mp4_driver_estop) spun by its own executor thread, so it acts while ~/stop is still
 running. (A multi-threaded executor would do the same, but its polling starves the driver's own threads: the stand ramp
 then misses the board's 100 ms watchdog.)
@@ -34,6 +35,7 @@ Stamps: the wall clock (no /clock, no use_sim_time), each frame's host receipt t
 import os
 import sys
 import threading
+import time
 
 import rclpy
 from rclpy.executors import ExternalShutdownException, SingleThreadedExecutor
@@ -56,7 +58,7 @@ class DriverNode(Node):
         g = {x.name: x.value for x in self.declare_parameters("", [
             ("port", "/dev/ttyAMA0"), ("baud", 921600), ("publish_only", True), ("contract", ""),
             ("walker_policy_dir", ""), ("getup", "auto"), ("clear", False), ("arm_on_request", False),
-            ("rt_priority", 0), ("temp_limp_c", 80.0), ("servo_mode", "pwm")])}
+            ("rt_priority", 0), ("temp_limp_c", 80.0), ("servo_mode", "pwm"), ("estop_file", "")])}
         path, sha = dc.resolve_contract(g["contract"], g["walker_policy_dir"])     # Refused: the node does not start
         self.get_logger().info(f"contract {path} sha256 {sha}")
         contract = dc.Contract.load(path)
@@ -84,6 +86,17 @@ class DriverNode(Node):
         self.thread = threading.Thread(target=self.loop, daemon=True)
         self.thread.start()
         threading.Thread(target=self.bring_up, daemon=True).start()
+        self.estop_file = str(g["estop_file"])
+        if self.estop_file:
+            threading.Thread(target=self.watch_estop_file, name="estop-file", daemon=True).start()
+
+    def watch_estop_file(self):
+        """An e-stop that needs no ROS discovery: the start script creates the file (a fresh rclpy process can take
+        seconds to find /estop on a busy computer)."""
+        while not os.path.exists(self.estop_file):
+            time.sleep(0.05)
+        self.core.estop()
+        self.get_logger().warn(f"e-stop (file {self.estop_file})")
 
     def bring_up(self):
         try:
