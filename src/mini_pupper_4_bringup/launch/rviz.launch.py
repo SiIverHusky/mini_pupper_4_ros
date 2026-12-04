@@ -12,7 +12,7 @@ from mini_pupper_4_bringup.mode import use_sim_time
 
 
 def generate_launch_description():
-    config = PathJoinSubstitution([FindPackageShare("mini_pupper_4_navigation"), "rviz", "maze.rviz"])
+    config = PathJoinSubstitution([FindPackageShare("mini_pupper_4_bringup"), "config", "stack.rviz"])
     display = os.environ.get("RVIZ_DISPLAY") or os.environ.get("DISPLAY", ":0")
     return LaunchDescription([
         Node(package="rviz2", executable="rviz2", output="screen", arguments=["-d", config],
