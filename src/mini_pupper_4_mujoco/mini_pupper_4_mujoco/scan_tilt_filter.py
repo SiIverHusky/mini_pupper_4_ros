@@ -18,10 +18,14 @@ Some lidars (the LD06) return a slightly different number of beams every revolut
 whose count matches its first one and drops the rest. ``beams`` (0: off) resamples every full-circle scan onto that many
 fixed directions, nearest beam first, so every scan reaches SLAM.
 
+The costmaps get their own copy, ``scan_costmap``, only while the body is tilted less than ``costmap_max_tilt_deg``: on
+stairs the levelled beams still draw obstacles that are not there (the body's own legs, a pose SLAM corrects a moment
+later), and the planner then finds no way back. SLAM and the collision monitor keep every scan.
+
 Subscribes  scan_raw (sensor_msgs/LaserScan), imu/data (sensor_msgs/Imu, orientation)
-Publishes   scan (sensor_msgs/LaserScan)
+Publishes   scan, scan_costmap (sensor_msgs/LaserScan)
 Parameters  lidar_yaw (rad, the lidar's yaw on the body, as in the URDF), max_drop (m), max_tilt_deg (deg; 0: no limit),
-            beams (fixed beam count for a full-circle scan; 0: as received)
+            beams (fixed beam count for a full-circle scan; 0: as received), costmap_max_tilt_deg (deg; 0: every scan)
 """
 import math
 
@@ -60,9 +64,12 @@ class ScanLeveller(Node):
         self.max_drop = float(self.declare_parameter("max_drop", 0.05).value)
         self.max_tilt_deg = float(self.declare_parameter("max_tilt_deg", 40.0).value)
         self.fixed_beams = int(self.declare_parameter("beams", 0).value)
+        self.costmap_max_tilt = float(self.declare_parameter("costmap_max_tilt_deg", 5.0).value)
+        self.costmap_held = 0
         self.R = None
         self.n_scans = self.removed = self.beams = self.tilted = 0
         self.pub = self.create_publisher(LaserScan, "scan", 10)
+        self.pub_costmap = self.create_publisher(LaserScan, "scan_costmap", 10)
         self.create_subscription(Imu, "imu/data", self.on_imu, 20)
         self.create_subscription(LaserScan, "scan_raw", self.on_scan, 10)
         self.create_timer(10.0, self.report)
@@ -94,6 +101,10 @@ class ScanLeveller(Node):
         out[drop] = math.inf
         m.ranges = out.tolist()
         self.pub.publish(m)
+        if self.costmap_max_tilt <= 0 or self.R[2, 2] >= math.cos(math.radians(self.costmap_max_tilt)):
+            self.pub_costmap.publish(m)
+        else:
+            self.costmap_held += 1
         self.n_scans += 1
         self.removed += int(drop.sum())
         self.beams += int(finite.sum())
@@ -101,7 +112,8 @@ class ScanLeveller(Node):
     def report(self):
         self.get_logger().info(f"scans {self.n_scans}, beams removed as floor or obstacle hits "
                                f"{self.removed} of {self.beams}; scans dropped while tilted over "
-                               f"{self.max_tilt_deg:g} deg: {self.tilted}")
+                               f"{self.max_tilt_deg:g} deg: {self.tilted}; kept from the costmaps (tilted over "
+                               f"{self.costmap_max_tilt:g} deg): {self.costmap_held}")
 
 
 def main():

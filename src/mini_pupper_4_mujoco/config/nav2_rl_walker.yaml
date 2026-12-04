@@ -1,10 +1,14 @@
-# Nav2 (Jazzy) parameters for the RL walker in the MuJoCo maze (maze.launch.py locomotion:=rl).
+# Nav2 (Jazzy) parameters for the RL walker in the MuJoCo maze (maze.launch.py locomotion:=rl, and the bringup's
+# navigation layer in simulation). The robot's settings (mini_pupper_4_bringup/config/nav2_rl_robot.yaml) at 0.12 m/s
+# forward and with the simulation's timeouts and behaviour turn rates.
 # Based on mini_pupper_4_navigation/config/nav2.yaml, tuned for the maze's 0.35 m passages.
 # Nav2's navigation_launch.py loads this file with substitutions enabled, which resolves the behaviour-tree paths.
 # The controller walks forward and never slower than 0.08 m/s (the RL walker's slowest walk on the ridge's 29-degree
-# far slope); a heading error above 0.3 rad is first turned on the spot. Plans keep the body's half width off walls.
-# In simulation, with the SLAM settings in slam_maze.yaml, they reach the platform from left_top and left_bottom_north
-# and the goals of the flat layouts of walls.
+# far slope); a heading error above 0.3 rad is first turned on the spot (the walker turns on the spot at turn_wz,
+# 1.0 rad/s, or faster). Plans keep the body's half width off walls. No progress on SLAM's map pose in 8 s
+# (MapProgressChecker, from mini_pupper_4_nav_plugins) starts the recoveries of navigate_to_pose_fast.xml. The costmaps
+# read only level scans (scan_costmap); the back-up checks its own, inset footprint (behavior_footprint, started with
+# Nav2). Goes with SLAM's settings in mini_pupper_4_bringup/config/slam_robot.yaml.
 
 amcl:
   ros__parameters:
@@ -57,8 +61,8 @@ bt_navigator:
     wait_for_service_timeout: 1000
     filter_duration: 0.3
     transform_tolerance: 0.3
-    # Recoveries for every failure, no spin, a short back-up.
-    default_nav_to_pose_bt_xml: $(find-pkg-share mini_pupper_4_mujoco)/config/navigate_to_pose.xml
+    # Recoveries for every failure, no spin, a short back-up, and no waiting.
+    default_nav_to_pose_bt_xml: $(find-pkg-share mini_pupper_4_mujoco)/config/navigate_to_pose_fast.xml
     default_nav_through_poses_bt_xml: $(find-pkg-share mini_pupper_4_mujoco)/config/navigate_through_poses.xml
     navigators: ["navigate_to_pose", "navigate_through_poses"]
     navigate_to_pose:
@@ -79,9 +83,11 @@ controller_server:
     goal_checker_plugins: ["general_goal_checker"]
     controller_plugins: ["FollowPath"]
     progress_checker:
-      plugin: nav2_controller::SimpleProgressChecker
-      required_movement_radius: 0.02
-      movement_time_allowance: 10.0   # a robot held at a wall gets its recovery after 10 s
+      # Progress on SLAM's map pose (map -> base_link), not on the odometry: the odometry counts the commanded walk, so
+      # a robot walking in place never fails Nav2's simple check.
+      plugin: mini_pupper_4_nav_plugins::MapProgressChecker
+      required_movement_radius: 0.10
+      movement_time_allowance: 8.0
     general_goal_checker:
       plugin: nav2_controller::SimpleGoalChecker
       stateful: true
@@ -92,7 +98,7 @@ controller_server:
       # Regulated Pure Pursuit: the robot walks forward toward a point a little ahead on the path, steering as it
       # goes. No sideways walking and never slower than 0.08 m/s (see the top of the file).
       plugin: "nav2_regulated_pure_pursuit_controller::RegulatedPurePursuitController"
-      desired_linear_vel: 0.10
+      desired_linear_vel: 0.12
       lookahead_dist: 0.12   # short, to cut corners less
       min_lookahead_dist: 0.10
       max_lookahead_dist: 0.18
@@ -144,7 +150,7 @@ local_costmap:
         enabled: true
         observation_sources: scan
         scan:
-          topic: /scan
+          topic: /scan_costmap   # level scans only: tilted ones draw walls that are not there
           data_type: LaserScan
           clearing: true
           marking: true
@@ -166,7 +172,7 @@ global_costmap:
       # Under simulated time the deadline is set before the first /clock arrives (now() = 0): with the default 60 s,
       # a costmap started after a minute of simulation gives up at once. Wait as long as it takes.
       initial_transform_timeout: 100000.0
-      resolution: 0.025   # the map's cells (slam_maze.yaml)
+      resolution: 0.025   # the map's cells (slam_robot.yaml)
       width: 6
       height: 6
       origin_x: -3.0
@@ -192,7 +198,7 @@ global_costmap:
         enabled: true
         observation_sources: scan
         scan:
-          topic: /scan
+          topic: /scan_costmap   # level scans only: tilted ones draw walls that are not there
           data_type: LaserScan
           clearing: true
           marking: true
@@ -257,7 +263,9 @@ behavior_server:
     use_sim_time: false
     local_costmap_topic: local_costmap/costmap_raw
     global_costmap_topic: global_costmap/costmap_raw
-    local_footprint_topic: local_costmap/published_footprint
+    # The body inset 1-2 cm (behavior_footprint.py): with the padded footprint a wall beside the robot refuses every
+    # back-up. No back-up while the robot is or was just tilted (stairs).
+    local_footprint_topic: behavior_footprint
     global_footprint_topic: global_costmap/published_footprint
     cycle_frequency: 10.0
     behavior_plugins: ["spin", "backup", "drive_on_heading", "wait"]

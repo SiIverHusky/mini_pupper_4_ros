@@ -14,6 +14,7 @@
   <exec_depend>mini_pupper_4_control</exec_depend>
   <exec_depend>mini_pupper_4_driver</exec_depend>
   <exec_depend>mini_pupper_4_mujoco</exec_depend>
+  <exec_depend>mini_pupper_4_nav_plugins</exec_depend>
   <exec_depend>mini_pupper_4_navigation</exec_depend>
   <exec_depend>mini_pupper_4_rl_walker</exec_depend>
   <exec_depend>nav2_bringup</exec_depend>
