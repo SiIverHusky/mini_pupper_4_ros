@@ -103,7 +103,9 @@ start_desktop() {
 
         if [[ -f "${lock_file}" ]]; then
             lock_pid=$(tr -d '[:space:]' < "${lock_file}")
-            if [[ "${lock_pid}" =~ ^[0-9]+$ ]] && kill -0 "${lock_pid}" 2>/dev/null; then
+            # after a container restart the lock's PID may belong to another process: only a live Xvfb counts
+            if [[ "${lock_pid}" =~ ^[0-9]+$ ]] && kill -0 "${lock_pid}" 2>/dev/null &&
+               [[ "$(cat "/proc/${lock_pid}/comm" 2>/dev/null)" == Xvfb ]]; then
                 echo "${display} is locked by live PID ${lock_pid}; refusing to remove its files." >&2
                 return 1
             fi
@@ -144,7 +146,8 @@ import time
 port = int(sys.argv[1])
 for _ in range(50):
     try:
-        with socket.create_connection(("127.0.0.1", port), timeout=0.25) as client:
+        # 2 s: x11vnc first waits to see whether the client speaks web sockets, slowly on a slow machine
+        with socket.create_connection(("127.0.0.1", port), timeout=2.0) as client:
             if client.recv(12).startswith(b"RFB "):
                 sys.exit(0)
     except OSError:
