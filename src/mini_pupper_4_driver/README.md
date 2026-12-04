@@ -127,8 +127,8 @@ and checked against the servos' track ends.
   for 0.5 s (10 s before the first one), no state frame from the board for
   80 ms, an invalid IMU frame or a non-finite target.
 - Servos off at once: any of the above during a get-up, the firmware no longer
-  armed, a target outside the track ends, a broken get-up rule, an error, or
-  `/estop`. Ctrl-C also turns the servos off.
+  armed, a target outside the track ends, a broken get-up rule, an error,
+  `/estop`, or the file named by `estop_file`. Ctrl-C also turns the servos off.
 - Temperature: any servo above `temp_limp_c` (80 degC) for 1 s, armed or
   holding its pose, turns the servos off. The firmware's own guard watches
   armed servos only.
@@ -165,6 +165,7 @@ the probe and turns the get-up off.
 | `rt_priority` | `0` | 1-99: `SCHED_FIFO` priority for the driver's threads. |
 | `temp_limp_c` | `80.0` | Servo temperature that turns the servos off after 1 s; 0: off. |
 | `servo_mode` | `pwm` | `pwm`: the gains the policies were identified with. `current`: the servo boards' current loop with the board firmware's walking preset (not checked in simulation). |
+| `estop_file` | empty | A path: the servos are turned off as soon as that file exists, as with `/estop`, without ROS discovery. |
 
 The contract's path and sha256 are logged at start.
 

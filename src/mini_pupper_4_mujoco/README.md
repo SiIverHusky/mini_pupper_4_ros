@@ -98,7 +98,7 @@ ros2 launch mini_pupper_4_mujoco maze.launch.py --show-args
 | Argument | Default | Use |
 | --- | --- | --- |
 | `locomotion` | `rl` | `rl` (RL walker) or `stanford` (Stanford gait). |
-| `layout` | `maze` | `maze`, `maze_steps` (no ridge or mound), or a flat layout of walls: `maze_walls`, `u_maze`, `grid35`, `grid30`; see below. |
+| `layout` | `maze` | `maze`, `maze_steps` (no ridge or mound), `maze_stairs`, `maze_stairs3`, `maze_pillar_a`/`_b`/`_c` (a staircase, in a room), or a flat layout of walls: `maze_walls`, `u_maze`, `grid35`, `grid30`; see below. |
 | `spawn` | `left_top` | Start pose, one of the layout's starts; see `STARTS` and `LAYOUTS` in `course.py`. |
 | `spawn_pose` | empty | Start standing, or lying: `left`, `right`, `back`, `nose` or `midfall` (see `FALLEN_POSES` in `sim.py`). |
 | `odom` | `ground_truth` | Source of `odom -> base_link`: `ground_truth` or `fused`; see below. |
@@ -115,12 +115,16 @@ ros2 launch mini_pupper_4_mujoco maze.launch.py --show-args
 | `gyro_noise` | `0.0` | With `imu_attitude:=filter`: white noise added to the gyro, rad/s (one sigma). |
 | `seed` | `0` | The simulator's noise seed (LiDAR, gyro): give repeated runs different seeds. |
 | `servo_kp_scale` | `1.0` | The servos' position gain times this: `0.5` for servos softer than the measured ones. |
-| `turn_wz` | `0.0` | The slowest turn on the spot the RL walker sends, rad/s (the robot uses `1.0`); `0`: as commanded. |
+| `turn_wz` | `1.0` | The slowest turn on the spot the RL walker sends, rad/s (as on the robot: the RL walker's Nav2 file relies on it); `0`: as commanded. |
+| `climb_vx`, `burst_vx` | `0.0` | The RL walker's climb assist and stall burst, m/s; `0`: off. See the [RL walker's README](../mini_pupper_4_rl_walker/README.md). |
+| `stall` | `off` | With `odom:=fused`: the odometry's stall watch, `off`, `log` or `on`; see the [bringup's README](../mini_pupper_4_bringup/README.md). |
 
 `nav_params` defaults to `config/nav2_rl_walker.yaml` for `rl` and to
 `config/nav2_stanford.yaml` for `stanford`. `slam_params` defaults to
-`config/slam_maze.yaml` for `rl` and to `mini_pupper_4_navigation`'s
-`config/slam_toolbox.yaml` for `stanford`.
+`mini_pupper_4_bringup`'s `config/slam_robot.yaml` for `rl` and to
+`mini_pupper_4_navigation`'s `config/slam_toolbox.yaml` for `stanford`. A Nav2
+file whose behaviour server reads `behavior_footprint` (the RL walker's does)
+also starts `mini_pupper_4_bringup`'s `behavior_footprint` node.
 
 `odom:=ground_truth` publishes `odom -> base_link` from the simulator's true
 pose. `odom:=fused` estimates it the way the robot can: leg odometry from the
@@ -161,6 +165,9 @@ Layouts (`layout`, `LAYOUTS` in `course.py`). The flat ones have 250 mm high,
 | --- | --- | --- | --- |
 | `maze` | The maze: walls, ridge, mound, steps, platform. | the table above | `course_run`'s own (below) |
 | `maze_steps` | The maze without the ridge and the mound. | the table above | `platform_north` |
+| `maze_stairs` | `maze_steps` with a staircase of four 50 mm treads (risers 20, 10, 10, 10 mm, then the platform's 10 mm edge), in a room of 1 m high walls about 1.5 m away. | the table above | `platform_low`, `platform_north` |
+| `maze_stairs3` | `maze_stairs` with a 30 mm first riser, a step the RL walker should fail. | the table above | `platform_low`, `platform_north` |
+| `maze_pillar_a`, `_b`, `_c` | `maze_stairs` with one 50 mm pillar: past the lower notch's corner, in the open middle, before the stairs. | the table above | `platform_low`, `platform_north` |
 | `maze_walls` | The maze's walls on a flat floor. | the table above | `goal`, `steps_foot`, `middle`, `start` |
 | `u_maze` | A U of two 0.35 m arms, 1.0 m long, a 0.35 m opening under the centre wall. | `down`, `centre_wall`, `top_wall` | `goal` |
 | `grid35`, `grid30` | A small maze of 4 x 3 cells, passages 0.35 m or 0.30 m wide, with dead ends. | `nw`, `nw_west`, `dead_end`, `se` | `se`, `dead_end`, `nw`, `mid` |
@@ -178,6 +185,7 @@ starts and targets as JSON.
 | `/imu/data` | `sensor_msgs/Imu` | published | 100 Hz, frame `imu_link`: orientation (see `imu_attitude`), gyro, accelerometer. |
 | `/scan_raw` | `sensor_msgs/LaserScan` | published | 10 Hz, frame `lidar_link`, 450 beams, `lidar_min` to 8 m. |
 | `/scan` | `sensor_msgs/LaserScan` | published | `/scan_raw` levelled with the IMU by `scan_tilt_filter`. |
+| `/scan_costmap` | `sensor_msgs/LaserScan` | published | `/scan` while the body tilts less than 5 degrees, for the costmaps. |
 | `/ground_truth/odom` | `nav_msgs/Odometry` | published | 50 Hz, the simulator's true pose of `base_link`. |
 | `/tf` `odom -> base_link` | | published | The true pose, with `odom:=ground_truth`. |
 | `/joint_trajectory_controller/joint_trajectory` | `trajectory_msgs/JointTrajectory` | subscribed | Joint targets from the locomotion node; the first point is applied. |
@@ -193,6 +201,10 @@ the robot has fallen and the filter sends no scans: a lying robot's LiDAR sees
 the floor as walls. With `beams` set (the robot uses 500), it also resamples
 every scan to that many beams: the LD06 returns a slightly different count each
 turn, and SLAM Toolbox drops scans whose count differs from its first.
+The costmaps get their own copy, `/scan_costmap`, only while the body tilts
+less than `costmap_max_tilt_deg` (5 degrees): on stairs the levelled beams
+still draw obstacles that are not there, and the planner then finds no way
+back. SLAM and the collision monitor keep every scan.
 `robot_state_publisher` publishes the
 robot's link transforms from `urdf/mini_pupper_4.urdf.xacro`.
 
@@ -302,20 +314,28 @@ file keeps it off walls:
   cells, and prefer the middle of a passage;
 - the collision monitor stops motion toward a wall only (the forward box is the
   body's width, 3 cm past the nose) and never stops a turn on the spot;
-- a robot held for 10 s gets its recovery, and a goal counts as reached within
-  0.10 m.
+- a goal counts as reached within 0.10 m.
 
-It goes with `config/slam_maze.yaml`: SLAM Toolbox with walls seen from 0.02 m
-(the LD06's own minimum), 2.5 cm cells and a narrower scan-matching search, so
-the map pose stays within a few centimetres in 0.35 m passages. In simulation
-these settings reach the platform from `left_top` and `left_bottom_north`, and
-the targets of the flat layouts, including starts against a wall.
+The RL walker's file has the robot's settings
+(`mini_pupper_4_bringup/config/nav2_rl_robot.yaml`) at 0.12 m/s, and acts on a
+stalled robot quickly: no progress of 0.10 m in 8 s on SLAM's map pose
+(`MapProgressChecker` from `mini_pupper_4_nav_plugins`; the odometry counts a
+walk in place as progress) starts the recoveries of
+`config/navigate_to_pose_fast.xml`, which never waits. The back-up checks its
+own, inset footprint (`behavior_footprint`), and the costmaps read only level
+scans (`/scan_costmap`).
+
+It goes with `mini_pupper_4_bringup`'s `config/slam_robot.yaml`: SLAM Toolbox
+with walls seen from 0.02 m (the LD06's own minimum), 2.5 cm cells and a
+sharper scan-matching search, so the map pose stays within a few centimetres
+in 0.35 m passages.
 
 The Stanford gait's file follows routes and never turns on the spot; its stop
 boxes reach 0.04 m to each side. The behaviour trees `config/navigate_to_pose.xml`
 and `config/navigate_through_poses.xml` run the recoveries for every failure,
-never spin, and back up 0.08 m at 0.08 m/s. Comments in each file give the
-reason for each changed value.
+never spin, and back up 0.08 m at 0.08 m/s; `config/navigate_to_pose_fast.xml`
+does the same without retries or waits, up to 12 recoveries per goal. Comments
+in each file give the reason for each changed value.
 
 Pass another file with `nav_params:=/path/to/nav2.yaml`.
 
@@ -348,7 +368,7 @@ Pass another file with `nav_params:=/path/to/nav2.yaml`.
 - `mini_pupper_4_mujoco/render_run.py`: video rendering of a recorded run.
 - `mini_pupper_4_mujoco/scoring.py`: targets, standing still and wall force,
   without ROS.
-- `config/`: Nav2 and SLAM Toolbox parameters and behaviour trees.
+- `config/`: Nav2 parameters and behaviour trees.
 - `test/test_layouts.py`: checks of the layouts and the wall force, without ROS
   (`python3 -m pytest test/test_layouts.py`).
 - `test/test_scan_resample.py`: the scan leveller's resampling to a fixed beam

@@ -89,9 +89,15 @@ ros2 launch mini_pupper_4_bringup stack.launch.py gait:=rl spawn:=left_top
 ```
 
 `stack.launch.py` takes `gait`, `spawn`, `rviz` (default `true`), `nav_params`
-(a Nav2 parameters file of your own), `turn_wz` and `turn_creep` (see the
-[RL walker's README](../mini_pupper_4_rl_walker/README.md)), and on the robot
-`policies`, `scale`, `port`, `lidar` and `servo_mode`.
+(a Nav2 parameters file of your own), `stall` (below), the RL walker's
+`turn_wz` (default 1.0 rad/s), `turn_creep`, `vx_max`, `burst_vx` and
+`climb_vx` (see the [RL walker's README](../mini_pupper_4_rl_walker/README.md)),
+and on the robot `policies`, `scale`, `port`, `lidar`, `servo_mode` and
+`estop_file`.
+
+In simulation the navigation layer uses the robot's settings for the RL walker
+(`mini_pupper_4_mujoco`'s `config/nav2_rl_walker.yaml`, at 0.12 m/s) and SLAM
+uses this package's `config/slam_robot.yaml`, as on the robot.
 
 `sim.launch.py` and `odometry.launch.py` also take `layout:=` for the flat
 layouts of walls in `mini_pupper_4_mujoco` (give both the same `layout` and
@@ -141,6 +147,15 @@ speeds from `/odom/raw` and the yaw rate from `/imu/gyro`, never an absolute
 heading. It publishes `/odom` and `odom -> base_link`. SLAM then corrects the
 drift on the map.
 
+Because the odometry counts the commanded walk, a walker that walks in place
+(at a step it cannot climb, or against a wall) still looks as if it moves.
+`stall:=log` or `stall:=on` adds a stall watch (`stall_watch.py`): when the
+LiDAR's range straight ahead (`/scan_raw`) stays within 3 cm for 5 s while a
+forward walk is commanded, and 3 s more, the node logs a stall and publishes
+`true` on `/stall` (`false` when it clears). With `on` the forward speed also
+counts as zero while stalled, so Nav2's progress check fails and its recovery
+runs. The default is `off`; the robot start uses `log`.
+
 ## Run on the robot
 
 On the robot's Raspberry Pi, with `MP4_MODE=robot`, the first layer is
@@ -160,6 +175,7 @@ ros2 run mini_pupper_4_bringup check robot
 | `policies` | empty | This robot's policy export (`walker/`, `getup/`, each with the robot's calibration file); empty: the packaged policies. Give the locomotion layer the same folder. |
 | `rt_priority` | `50` | The driver's real-time priority; `0`: none. |
 | `servo_mode` | `pwm` | `pwm`: the gains the policies were identified with; `current`: the servo boards' current loop. |
+| `estop_file` | empty | A path: the driver goes limp as soon as that file exists (an e-stop that needs no ROS discovery). |
 | `getup` | `off` | `auto`: the get-up, if the firmware has its mode. Keep it off until walking works. |
 | `port`, `lidar_port`, `lidar` | `/dev/ttyAMA0`, `/dev/ttyAMA2`, `true` | The serial ports, and whether to start the LiDAR. |
 
@@ -183,13 +199,27 @@ layers are the same as in simulation, with these differences:
 - The navigation layer uses this package's `config/nav2_rl_robot.yaml` or
   `config/nav2_classic_robot.yaml`: the simulation's settings with a 0.5 s scan
   timeout in the collision monitor and a 500 ms server timeout in the behaviour
-  tree (at 20 ms the busy Pi missed it and every recovery failed at once).
-  `config/nav2_rl_robot_slopes.yaml` is for a course with slopes: it never
-  turns on the spot.
-- SLAM uses this package's `config/slam_robot.yaml` for both gaits: the
-  simulation's `slam_maze.yaml` with SLAM Toolbox's default scan-matching
-  window, 0.5 m. On steps the walked odometry over-counts, and the 0.2 m window
-  let the map drift 0.3 m.
+  tree (at 20 ms the busy Pi missed it and every recovery failed at once); the
+  RL walker's file walks at 0.10 m/s. `config/nav2_rl_robot_fast.yaml` walks at
+  0.12 m/s, and `config/nav2_rl_robot_slopes.yaml` is for a course with slopes:
+  it never turns on the spot.
+
+The RL walker's Nav2 files, in simulation and on the robot, act on a stalled
+robot quickly:
+
+- the progress check is `MapProgressChecker` from
+  [`mini_pupper_4_nav_plugins`](../mini_pupper_4_nav_plugins/README.md): no
+  progress of 0.10 m in 8 s on SLAM's map pose, which a walk in place does not
+  move, starts the recoveries;
+- the behaviour tree `navigate_to_pose_fast.xml` (in `mini_pupper_4_mujoco`)
+  runs them without waiting: a short back-up or clearing the costmaps;
+- the back-up checks its own footprint, the body inset 1-2 cm, published by
+  the `behavior_footprint` node, which the navigation layer starts when the
+  file asks for it. With the padded footprint a wall beside the robot refused
+  every back-up. While the robot is on, or was just on, stairs or a slope, the
+  node refuses every back-up: the costmaps cannot see a drop behind the robot;
+- the costmaps read `/scan_costmap`, the level scans only (from the scan
+  leveller): tilted on stairs, scans drew walls that were not there.
 
 `stack.launch.py` with `MP4_MODE=robot` starts the robot layer with
 `arm_on_request:=true`: every layer comes up with the legs idle, and the legs
@@ -234,13 +264,18 @@ The start:
 4. sends each goal in the map's frame, which starts at the robot's start pose
    (x ahead, y to the left, metres), with a 180 s timeout, and checks the driver
    after each. A goal that Nav2 has not started within 20 s (`ACCEPT_S`) is
-   sent once more;
+   sent once more, and so is a goal Nav2 reports reached while SLAM puts the
+   robot more than 0.15 m from it (`RESEND_M`): Nav2 judges arrival on the
+   odometry, which counts a walk in place;
 5. at the end stops the driver gracefully and saves the map.
 
 Ctrl-C cancels the goal and turns the servos off; the robot then stays limp
-until you press Enter, and the servo board stands it up about 2 s later. If the
-driver does not confirm the e-stop within 2 s, the start stops everything at
-once and the board stands the robot up about 2 s later: hold the robot. Keep
+until you press Enter (at most 10 min), and the servo board stands it up about
+2 s later. The start's e-stop is a file the driver watches (`estop_file`), so
+it needs no ROS discovery; if the driver does not confirm it in its log within
+2 s, the start sends `/estop` as well, and if that is not confirmed either, it
+stops everything at once and the board stands the robot up about 2 s later:
+hold the robot. A second Ctrl-C stops everything at once. Keep
 an e-stop open in a second terminal (every Enter turns the servos off), and
 use `cancel_goal.sh` to give up one goal without ending the start:
 
@@ -252,8 +287,11 @@ bash $S/cancel_goal.sh
 The logs of each start, the bag, the goals' results and the map are in
 `~/mp4_runs/start_<date>_<time>/`. The start's settings are environment
 variables, listed at the top of `start_robot.sh`: for example `NAV=slopes` for
-a course with slopes, `SCALE` for the robot's odometry scale, `SERVO_MODE`,
-`TURN_WZ`.
+a course with slopes or `NAV=fast`, `SCALE` for the robot's odometry scale,
+`SERVO_MODE` (default `current`, the servo board's walking preset; `pwm` for the
+gains the policies were identified with), `STALL` (default `log`), `VX_MAX`,
+`BURST_VX`, `CLIMB_VX`, `TURN_WZ`. The bag also records `/stall` and the global
+costmap.
 
 `turn_test.py` checks the turns on the spot of an armed robot without Nav2:
 run it in another terminal while the start waits for a goal, with
@@ -283,19 +321,24 @@ python3 $S/turn_test.py turns.json after_walk
 - `launch/`: one launch file per layer, `stack.launch.py` and
   `starter.launch.py`.
 - `mini_pupper_4_bringup/check.py`: the `check` tool.
-- `mini_pupper_4_bringup/odometry_node.py`: the `odometry` node.
+- `mini_pupper_4_bringup/odometry_node.py`: the `odometry` node;
+  `stall_watch.py`: its stall rule.
+- `mini_pupper_4_bringup/behavior_footprint.py`: the `behavior_footprint` node.
 - `mini_pupper_4_bringup/mode.py`: `MP4_MODE` and the gait names.
 - `scripts/`: the robot's one-command start (`start_robot.sh`,
   `start_robot_lib.sh`), `install_robot.sh`, `estop.py`, `cancel_goal.sh`,
   `turn_test.py` and `count_publishers.py`.
 - `config/ekf.yaml`: the EKF's parameters.
-- `config/nav2_rl_robot.yaml`, `config/nav2_rl_robot_slopes.yaml`,
-  `config/nav2_classic_robot.yaml`: Nav2 on the robot.
-- `config/slam_robot.yaml`: SLAM Toolbox on the robot.
+- `config/nav2_rl_robot.yaml`, `config/nav2_rl_robot_fast.yaml`,
+  `config/nav2_rl_robot_slopes.yaml`, `config/nav2_classic_robot.yaml`: Nav2 on
+  the robot.
+- `config/slam_robot.yaml`: SLAM Toolbox for narrow passages, on the robot and
+  in simulation.
+- `config/stack.rviz`: the RViz2 view, sized to fill the workshop desktop
+  (1600 x 900).
+- `test/`: tests of the stall watch and the back-up footprint.
 
 In simulation the Nav2 parameters files are `mini_pupper_4_mujoco`'s
-`config/nav2_rl_walker.yaml` and `config/nav2_stanford.yaml`. The SLAM settings
-for narrow passages are `mini_pupper_4_mujoco`'s `config/slam_maze.yaml`, and
-the RViz2 configuration is `mini_pupper_4_navigation`'s `rviz/maze.rviz`.
+`config/nav2_rl_walker.yaml` and `config/nav2_stanford.yaml`.
 
 See [PROVENANCE.md](PROVENANCE.md) for source attribution.
