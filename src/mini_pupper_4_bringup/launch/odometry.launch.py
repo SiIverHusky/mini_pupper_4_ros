@@ -26,7 +26,9 @@ def layer(context):
     return [
         Node(package="mini_pupper_4_bringup", executable="odometry", output="screen",
              parameters=[{"use_sim_time": use_sim_time(), "gait": GAITS[gait],
-                          "scale_x": float(scale), "scale_y": float(scale)}]),
+                          "scale_x": float(scale), "scale_y": float(scale),
+                          "stall": context.perform_substitution(Lc("stall")),
+                          "vx_max": float(context.perform_substitution(Lc("vx_max")))}]),
         Node(package="robot_localization", executable="ekf_node", name="ekf_filter_node", output="screen",
              parameters=[PathJoinSubstitution([FindPackageShare("mini_pupper_4_bringup"), "config", "ekf.yaml"]), params],
              remappings=[("odometry/filtered", "odom")]),
@@ -37,6 +39,9 @@ def generate_launch_description():
     return LaunchDescription([
         DeclareLaunchArgument("gait", default_value="rl", description="rl or classic"),
         DeclareLaunchArgument("scale", default_value="", description="this robot's measured scale (empty: the default)"),
+        DeclareLaunchArgument("stall", default_value="off",
+                              description="off, log or on: notice a walker walking in place (on: Nav2 then backs up and retries)"),
+        DeclareLaunchArgument("vx_max", default_value="0.12", description="the forward speed cap the walker uses (m/s)"),
         DeclareLaunchArgument("spawn", default_value="left_top", description="simulation: the start area"),
         DeclareLaunchArgument("layout", default_value="maze", description="simulation: the layout the start is in"),
         OpaqueFunction(function=layer),

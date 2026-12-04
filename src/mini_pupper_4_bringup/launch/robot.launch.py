@@ -26,7 +26,8 @@ def driver(context):
               "publish_only": ParameterValue(Lc("publish_only"), value_type=bool),
               "arm_on_request": ParameterValue(Lc("arm_on_request"), value_type=bool),
               "rt_priority": ParameterValue(Lc("rt_priority"), value_type=int),
-              "servo_mode": ParameterValue(Lc("servo_mode"), value_type=str)}
+              "servo_mode": ParameterValue(Lc("servo_mode"), value_type=str),
+              "estop_file": ParameterValue(Lc("estop_file"), value_type=str)}
     if folder:
         params["walker_policy_dir"] = os.path.join(folder, "walker")
     return [Node(package="mini_pupper_4_driver", executable="driver", output="screen", parameters=[params])]
@@ -41,6 +42,8 @@ def generate_launch_description():
                               description="the driver's real-time priority (0: none)"),
         DeclareLaunchArgument("servo_mode", default_value="pwm",
                               description="pwm: the gains the policies were identified with; current: the servos' current loop"),
+        DeclareLaunchArgument("estop_file", default_value="",
+                              description="a path: the driver goes limp as soon as that file exists (empty: off)"),
         DeclareLaunchArgument("lidar", default_value="true", description="also start the lidar"),
         DeclareLaunchArgument("port", default_value="/dev/ttyAMA0", description="the servo board's serial port"),
         DeclareLaunchArgument("getup", default_value="off",
