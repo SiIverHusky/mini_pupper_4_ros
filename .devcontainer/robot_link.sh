@@ -77,20 +77,6 @@ for _ in $(seq 1 20); do ros2 topic list --no-daemon 2>/dev/null | grep -qx /sca
 timeout 15 ros2 topic echo --once /scan --field header.frame_id >/dev/null 2>&1 || { stop; echo "FAIL: connected to $WHO, but no scan arrives: is its lidar running?"; exit 1; }
 timeout 10 ros2 topic echo --once --qos-durability transient_local --qos-reliability reliable /map --field info.width >/dev/null 2>&1 ||
   echo "(no map yet: SLAM sends one within a few seconds of the start)"
-lag=$(timeout 15 python3 - <<'EOF' 2>/dev/null
-import time, rclpy
-from rclpy.qos import qos_profile_sensor_data
-from sensor_msgs.msg import LaserScan
-rclpy.init(); n = rclpy.create_node("robot_link_clock"); a = []
-n.create_subscription(LaserScan, "/scan", lambda m: a.append(time.time() - m.header.stamp.sec - m.header.stamp.nanosec * 1e-9),
-                      qos_profile_sensor_data)
-end = time.time() + 8
-while len(a) < 10 and time.time() < end: rclpy.spin_once(n, timeout_sec=0.2)
-print(round(sorted(a)[len(a) // 2], 1) if a else "")
-EOF
-)
-case "$lag" in ""|-0.*|0.*) ;; *) echo "WARNING: the robot's clock and this laptop's differ by about ${lag#-} s: RViz may show little or nothing.";
-  echo "         Set both clocks right (the robot sets its own when its network reaches the internet)";; esac
 start_vnc > "$D/desktop.log" 2>&1 || { stop; echo "FAIL: the desktop didn't start ($D/desktop.log)"; exit 1; }
 MP4_MODE=robot setsid ros2 launch mini_pupper_4_bringup rviz.launch.py > "$D/rviz.log" 2>&1 < /dev/null &
 echo $! > "$D/rviz.pid"
