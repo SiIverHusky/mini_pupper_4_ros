@@ -330,7 +330,7 @@ running in the container (its commands would reach the robot: `robot_link`
 refuses), while the robot's start is running:
 
 ```bash
-robot_link 192.168.1.102        # the robot's address, shown on its screen
+robot_link <IP>                 # the robot's address, shown on its screen
 ```
 
 It says which robot it reached and opens RViz2 on the real robot in the browser
