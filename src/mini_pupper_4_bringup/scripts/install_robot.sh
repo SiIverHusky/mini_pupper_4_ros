@@ -16,10 +16,10 @@ MP4_WS=${MP4_WS:-~/ros2_ws}
 set -x
 set +u; source /opt/ros/jazzy/setup.bash; set -u   # ROS setup files use unset variables
 sudo apt-get update
-sudo apt-get install -y --no-install-recommends git python3-pip python3-vcstool python3-serial python3-colcon-common-extensions python3-rosdep \
+sudo apt-get install -y --no-install-recommends git python3-pip python3-numpy python3-vcstool python3-serial python3-colcon-common-extensions python3-rosdep \
   ros-jazzy-navigation2 ros-jazzy-nav2-bringup ros-jazzy-slam-toolbox ros-jazzy-robot-localization ros-jazzy-xacro \
   ros-jazzy-robot-state-publisher
-python3 -m pip install --user --break-system-packages "mujoco==3.7.0"
+python3 -m pip install --user --break-system-packages "mujoco==3.7.0" "numpy<2"   # keep the numpy ROS 2 Jazzy was built against
 python3 -m pip install --user --break-system-packages --no-deps \
   "mp4-sim @ git+https://github.com/mangdangroboticsclub/mini_pupper_4_sim.git@v0.2.0" \
   "mp4-rl @ git+https://github.com/mangdangroboticsclub/mini_pupper_4_rl.git@64021d25e2c31798e64d59916ecb94ed6aa60041"

@@ -12,6 +12,7 @@ MP4_RUNS=${MP4_RUNS:-~/mp4_runs}
 POLICIES_GIVEN=${POLICIES+1}
 POLICIES=${POLICIES:-}
 CALIBRATED=${CALIBRATED:-$HOME/.config/mini_pupper_4/policies}
+CALIBRATED=${CALIBRATED%/}
 # Services that drive the servos through the port; none may run during a start. (pi-announce, which shows the Pi's
 # address on the robot's screen, sends display frames only and lets go of the port while another program holds it.)
 PORT_SERVICES=${PORT_SERVICES:-mp4-robot}
@@ -49,9 +50,16 @@ pick_policies() {   # POLICIES unset: this robot's calibration from calibrate_ro
   [ -n "${POLICIES_GIVEN:-}" ] && return 0
   [ -d "$CALIBRATED/walker" ] || return 0
   overall=$(sed -n 's/^ *"overall": "\([A-Z]*\)".*/\1/p' "$CALIBRATED/report.json" 2>/dev/null | head -1)
+  # A joint that lost some of its trained range is a warning; a failed check of the walker itself is not walked on.
+  local broken
+  broken=$(python3 -c 'import json, sys
+v = json.load(open(sys.argv[1])).get("verdicts", {})
+print("; ".join(k for k, r in v.items() if r == "FAIL" and not k.startswith("getup:") and "trained range" not in k))' \
+    "$CALIBRATED/report.json" 2>/dev/null) || broken="no readable report.json"
+  [ -z "$broken" ] || fail "this robot's calibration in $CALIBRATED failed a check the walker needs ($broken): run calibrate_robot.sh again (FORCE=1)"
   POLICIES=$CALIBRATED
   say "this robot's calibration (calibrate_robot.sh${overall:+, its checks: $overall}): $POLICIES"
-  [ "$overall" = FAIL ] && say "WARN a check of calibrate_robot.sh failed: see $CALIBRATED/report.md"
+  [ "$overall" = FAIL ] && say "WARN a joint lost some of its trained range: see $CALIBRATED/report.md"
   return 0
 }
 

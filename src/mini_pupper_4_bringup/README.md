@@ -245,13 +245,15 @@ domain, and set the same one on the laptop that runs RViz2.
 Calibrate once per robot before its first start, and again after a servo is
 recalibrated or a leg remounted. Each robot's servo offsets are stored on its
 servo board, and the driver refuses to arm policies made for offsets more than
-1 deg away. `calibrate_robot.sh` reads the offsets (the legs move: the board
-stands the robot up about 2 s after the read, so keep hands clear), exports the
-released walker and get-up again for them, checks each joint's range against
-the trained one (PASS, WARN or FAIL in `report.md`) and writes the result to
-`~/.config/mini_pupper_4/policies/`, which the start then uses:
+1 deg away. `calibrate_robot.sh` reads the offsets (the legs move: they go limp
+during the read and the board stands the robot up about 2 s after it, so keep
+hands clear), exports the released walker and get-up again for them, checks
+each joint's range against the trained one (PASS, WARN or FAIL in `report.md`)
+and writes the result to `~/.config/mini_pupper_4/policies/`, which the start
+then uses:
 
 ```bash
+source ~/ros2_ws/install/setup.bash
 S=$(ros2 pkg prefix mini_pupper_4_bringup)/share/mini_pupper_4_bringup/scripts
 bash $S/calibrate_robot.sh
 ```
@@ -259,6 +261,8 @@ bash $S/calibrate_robot.sh
 Put the robot on the floor, then, inside `tmux` on the Pi:
 
 ```bash
+source ~/ros2_ws/install/setup.bash
+S=$(ros2 pkg prefix mini_pupper_4_bringup)/share/mini_pupper_4_bringup/scripts
 bash $S/start_robot.sh                            # goals typed in, or clicked in RViz2
 GOALS="0.5,0 0.5,0.5,90" bash $S/start_robot.sh   # goals x,y[,heading deg] in turn
 ```

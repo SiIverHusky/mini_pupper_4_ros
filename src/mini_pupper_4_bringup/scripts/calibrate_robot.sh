@@ -66,8 +66,8 @@ if [ -n "${OFFSETS:-}" ]; then
   say "offsets from $OFFSETS (the servo board is not read)"
 else
   servo_port_free
-  echo "Reading the offsets from the servo board: THE LEGS MOVE. The board stands the robot up by itself about 2 s"
-  echo "after the read. Put the robot on its stand or on the floor, hands clear."
+  echo "Reading the offsets from the servo board: THE LEGS MOVE. The legs go limp while the board is read, and about 2 s"
+  echo "after the read the board stands the robot up by itself. Put the robot on its stand or on the floor, hands clear."
   if [ "${YES:-0}" != 1 ]; then
     [ -t 0 ] || fail "no terminal to confirm the board read: YES=1 confirms it"
     read -r -p "Enter to read the offsets, Ctrl-C to stop: " _ || fail "not confirmed"
