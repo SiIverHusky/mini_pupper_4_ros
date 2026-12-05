@@ -236,11 +236,11 @@ DOMAIN=21 bash src/mini_pupper_4_bringup/scripts/install_robot.sh
 ```
 
 `install_robot.sh` installs ROS 2 packages, MuJoCo and the `mp4-sim` and `mp4-rl`
-Python packages (without PyTorch), builds the workspace in `~/ros2_ws`, gives
-your user a real-time priority limit, turns Ubuntu's automatic updates off (an
-upgrade during a walk can starve the driver; `KEEP_UPDATES=1` leaves them on)
-and saves the robot's ROS domain in `~/.mp4_env`. Give each robot its own
-domain, and set the same one on the laptop that runs RViz2.
+Python packages (without PyTorch) and the bridge for the laptop link (below),
+builds the workspace in `~/ros2_ws`, gives your user a real-time priority limit,
+turns Ubuntu's automatic updates off (an upgrade during a walk can starve the
+driver; `KEEP_UPDATES=1` leaves them on) and saves the robot's ROS domain in
+`~/.mp4_env`. Give each robot its own domain.
 
 Calibrate once per robot before its first start, and again after a servo is
 recalibrated or a leg remounted. Each robot's servo offsets are stored on its
@@ -275,11 +275,11 @@ The start:
    robot's screen, may run: it lets go of the port);
 2. starts `stack.launch.py` with this robot's calibrated policies (or
    `POLICIES=folder`; `POLICIES=` for the packaged ones) and the legs idle
-   (the servo board holds the stand), records a `ros2 bag`, and waits for the
-   driver's report and for Nav2. It stops if the driver would refuse to arm
-   (for example offsets that differ from the policies' calibration: run
-   `calibrate_robot.sh`) or if the driver or the walker has no real-time
-   priority;
+   (the servo board holds the stand), records a `ros2 bag`, starts the laptop
+   link (below) and waits for the driver's report and for Nav2. It stops
+   if the driver would refuse to arm (for example offsets that differ from the
+   policies' calibration: run `calibrate_robot.sh`) or if the driver or the
+   walker has no real-time priority;
 3. asks for one Enter ("hands off"), arms the legs and checks that the driver
    streams;
 4. sends each goal in the map's frame, which starts at the robot's start pose
@@ -321,6 +321,31 @@ run it in another terminal while the start waits for a goal, with
 ```bash
 python3 $S/turn_test.py turns.json after_walk
 ```
+
+### Watch and drive it from a laptop
+
+The start also runs a bridge (`zenoh-bridge-ros2dds`) that laptops connect to on
+TCP port 7447 (`LINK=0` turns it off). In the workshop image, while the robot's
+start is running:
+
+```bash
+robot_link 192.168.1.102        # the robot's address, shown on its screen
+```
+
+It says which robot it reached and opens RViz2 on the real robot in the browser
+(`http://localhost:6082/vnc.html?autoconnect=true&resize=scale`). Send goals
+with **2D Goal Pose**, or drive with the keyboard (the commands pass the
+robot's collision monitor):
+
+```bash
+ros2 run teleop_twist_keyboard teleop_twist_keyboard --ros-args -r cmd_vel:=cmd_vel_smoothed
+```
+
+Only topics cross the link. The bridge carries services and actions only
+between CycloneDDS nodes, and the robot uses Fast DDS, so `ros2 action
+send_goal`, RViz2's **Nav2 Goal** and the Nav2 panels don't reach the robot. By
+default the laptop sends only `/goal_pose` and `/cmd_vel_smoothed`;
+`robot_link IP --all` sends every topic. `robot_link --stop` disconnects.
 
 ## Known limitations
 
