@@ -77,6 +77,7 @@ link_start() {   # the laptop link: a bridge laptops connect to (robot_link IP i
   [ "${LINK:-1}" = 1 ] || return 0
   local bridge=${LINK_BRIDGE:-$HOME/.local/bin/zenoh-bridge-ros2dds}
   [ -x "$bridge" ] || { say "no laptop link: $bridge is missing (install_robot.sh installs it)"; return 0; }
+  [[ "$ROS_DOMAIN_ID" =~ ^[1-9][0-9]*$ ]] || { say "no laptop link: ROS_DOMAIN_ID '$ROS_DOMAIN_ID' is not a number"; return 0; }
   # Topics only (services and actions need CycloneDDS on both sides; the robot runs Fast DDS). Laptops choose what they
   # take and send; nothing may publish the walker's joint targets but the walker.
   cat > "$OUT/link.json5" <<EOF
@@ -91,6 +92,7 @@ link_start() {   # the laptop link: a bridge laptops connect to (robot_link IP i
 }
 EOF
   start_bg link "$bridge" -c "$OUT/link.json5"
+  sleep 1; running "$LAST_PID" || { say "no laptop link: its bridge stopped ($OUT/link.log)"; return 0; }
   say "laptops connect with: robot_link $(hostname -I | awk '{print $1}')"
 }
 running() { local st; st=$(ps -o stat= -p "$1" 2>/dev/null) && [ "${st:0:1}" != Z ]; }   # a zombie has exited

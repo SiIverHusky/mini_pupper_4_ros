@@ -325,8 +325,9 @@ python3 $S/turn_test.py turns.json after_walk
 ### Watch and drive it from a laptop
 
 The start also runs a bridge (`zenoh-bridge-ros2dds`) that laptops connect to on
-TCP port 7447 (`LINK=0` turns it off). In the workshop image, while the robot's
-start is running:
+TCP port 7447 (`LINK=0` turns it off). In the workshop image, with no simulation
+running in the container (its commands would reach the robot: `robot_link`
+refuses), while the robot's start is running:
 
 ```bash
 robot_link 192.168.1.102        # the robot's address, shown on its screen
