@@ -25,3 +25,12 @@ The gait limits in `odometry_node.py` are those of the RL walker
 (`mini_pupper_4_control`).
 In simulation, the odometry layer starts the EKF at the spawn pose from
 `mini_pupper_4_mujoco`'s `course.get_start`.
+
+`scripts/calibrate_robot.py` makes a robot's calibration file with the logic
+of `tools/make_contract.py` from
+[mini_pupper_4_rl](https://github.com/mangdangroboticsclub/mini_pupper_4_rl)
+at commit `64021d25e2c31798e64d59916ecb94ed6aa60041` (Apache-2.0), adapted
+(that tool is not in the `mp4_rl` Python package), and copies the offset
+formulas of that commit's `mp4_rl.deploy.mp4link`. `calibrate_robot.sh` runs
+the installed `mp4_rl` package's `mp4link`, `common.export` and
+`deploy.runner`, and re-exports its released walker and get-up policies.

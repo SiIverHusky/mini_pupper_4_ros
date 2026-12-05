@@ -13,7 +13,9 @@
 # To give up one goal and keep going: bash cancel_goal.sh in another terminal (the robot stops; the next goal is asked).
 # At the end the robot is limp until you press Enter; it then stands itself up (the board does that, about 2 s later).
 # Settings (environment):
-#   POLICIES     this robot's policy export (walker/, getup/ with its calibration); default: the packaged policies
+#   POLICIES     this robot's policy export (walker/, getup/ with its calibration); default: the folder calibrate_robot.sh
+#                wrote (~/.config/mini_pupper_4/policies) if there is one, else the packaged policies; POLICIES= (empty):
+#                the packaged policies
 #   SCALE        this robot's odometry scale (default 1.0)        GAIT         rl (default) or classic
 #   NAV=X        the Nav2 file config/nav2_<gait>_robot_X.yaml instead of the default: slopes (never turns on the
 #                spot, for slopes), fast (the RL walker at 0.12 m/s instead of 0.10)
@@ -30,7 +32,8 @@
 #   RESEND_M     a goal Nav2 reports reached but SLAM puts more than this far away (m; default 0.15) is sent once more;
 #                0: never
 #   NO_RT=1      walk without real-time priority (not recommended)
-#   PORT, LIDAR_PORT, LIDAR=false, MP4_WS (the workspace, default ~/ros2_ws), MP4_RUNS (the logs, default ~/mp4_runs)
+#   PORT, LIDAR_PORT, LIDAR=false, MP4_WS (the workspace, default ~/ros2_ws), MP4_RUNS (the logs, default ~/mp4_runs);
+#   a PORT under /dev/pts/ (a fake servo board, for rehearsals) skips the servo port check
 set -u
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd); . "$HERE/start_robot_lib.sh"
 SCALE=${SCALE:-1.0}; GAIT=${GAIT:-rl}
@@ -65,7 +68,8 @@ DRIVER_PID=$LAST_PID
 wait_log "$LOG" "sensors up (not armed)\|not started:\|bring-up failed" 40 || fail "the driver did not report within 40 s (stack.log)"
 grep -E "not started:|bring-up failed|WARNING|NO real-time" "$LOG" | sed 's/^/   /'
 grep -q "not started:\|bring-up failed" "$LOG" && fail "the driver did not start (above)"
-grep -q "arming would be refused" "$LOG" && fail "the driver would refuse to arm (above): for a calibration difference, export the policies for this robot and give the folder as POLICIES"
+grep -q "differ from the contract's.*arming would be refused" "$LOG" && fail "the driver would refuse to arm: this robot's servo offsets differ from the policies' calibration (above). Make the policies for this robot once: bash $HERE/calibrate_robot.sh (the next start uses them)"
+grep -q "arming would be refused" "$LOG" && fail "the driver would refuse to arm (above)"
 say "$(grep -o "'temp_now_c': [0-9.]*" "$LOG" | tail -1 | sed "s/'temp_now_c': /hottest servo: /") degC"
 if [ "${BAG:-1}" = 1 ]; then   # before arming: a new ROS process stalls the others for about a third of a second on the Pi
   start_bg bag ros2 bag record -o "$OUT/bag" /tf /tf_static /odom /scan /scan_raw /joint_states /cmd_vel /cmd_vel_nav /cmd_vel_smoothed \

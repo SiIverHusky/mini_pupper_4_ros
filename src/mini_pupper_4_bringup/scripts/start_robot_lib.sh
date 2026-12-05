@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-# Helpers for start_robot.sh (sourced, not run). The caller calls begin first.
+# Helpers for start_robot.sh and calibrate_robot.sh (sourced, not run). start_robot.sh calls begin first.
 # On any exit: an e-stop (if anything was armed) and a stop of every process it started, by their PIDs. Every run's
 # logs stay in its own folder under MP4_RUNS.
 HERE=${HERE:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)}
@@ -7,10 +7,14 @@ PORT=${PORT:-/dev/ttyAMA0}
 LIDAR_PORT=${LIDAR_PORT:-/dev/ttyAMA2}
 MP4_WS=${MP4_WS:-~/ros2_ws}
 MP4_RUNS=${MP4_RUNS:-~/mp4_runs}
-# This robot's own policy export (walker/, getup/, each with the robot's calibration file); empty: the packaged policies.
+# This robot's own policy export (walker/, getup/, each with the robot's calibration file). Unset: the folder
+# calibrate_robot.sh wrote (CALIBRATED), if there is one, else the packaged policies; empty: the packaged policies.
+POLICIES_GIVEN=${POLICIES+1}
 POLICIES=${POLICIES:-}
-# Services of the robot's own software that open the servo port; none may run during a start.
-PORT_SERVICES=${PORT_SERVICES:-mp4-robot pi-announce}
+CALIBRATED=${CALIBRATED:-$HOME/.config/mini_pupper_4/policies}
+# Services that drive the servos through the port; none may run during a start. (pi-announce, which shows the Pi's
+# address on the robot's screen, sends display frames only and lets go of the port while another program holds it.)
+PORT_SERVICES=${PORT_SERVICES:-mp4-robot}
 PIDS=()
 ARMED_ONCE=0
 RESULT=FAIL
@@ -36,7 +40,19 @@ begin() {   # make the run folder, log everything into it, source ROS
   set +u; source "$MP4_WS/install/setup.bash"; set -u     # ROS setup files use unset variables
   say "start on $(hostname); logs in $OUT"
   env | grep -E '^(ROS_|RMW_)' | sort > "$OUT/ros_env.txt"
+  pick_policies
   say "policies: ${POLICIES:-<the packaged policies>}"
+}
+
+pick_policies() {   # POLICIES unset: this robot's calibration from calibrate_robot.sh, when there is one
+  local overall
+  [ -n "${POLICIES_GIVEN:-}" ] && return 0
+  [ -d "$CALIBRATED/walker" ] || return 0
+  overall=$(sed -n 's/^ *"overall": "\([A-Z]*\)".*/\1/p' "$CALIBRATED/report.json" 2>/dev/null | head -1)
+  POLICIES=$CALIBRATED
+  say "this robot's calibration (calibrate_robot.sh${overall:+, its checks: $overall}): $POLICIES"
+  [ "$overall" = FAIL ] && say "WARN a check of calibrate_robot.sh failed: see $CALIBRATED/report.md"
+  return 0
 }
 
 start_bg() {   # LABEL COMMAND...: run in the background, output to OUT/LABEL.log
@@ -105,14 +121,22 @@ finish() {
   say "$RESULT. Logs: $OUT"
 }
 
-ports_free() {   # nothing else may hold the servo link or the lidar
+servo_port_free() {   # no service of PORT_SERVICES running, and nothing holding the servo port
   local s
   for s in $PORT_SERVICES; do
     systemctl is-active --quiet "$s" 2>/dev/null && fail "the $s service is running and opens $PORT: sudo systemctl stop $s"
   done
+  case "$PORT" in
+    /dev/pts/*) say "$PORT is a pseudo-terminal (a fake servo board): its port check is skipped"; return 0;;
+  esac
   if fuser -s "$PORT" 2>/dev/null; then fuser -v "$PORT"; fail "something holds $PORT (above)"; fi
+  ok "nothing holds $PORT"
+}
+
+ports_free() {   # nothing else may hold the servo link or the lidar
+  servo_port_free
   if fuser -s "$LIDAR_PORT" 2>/dev/null; then fuser -v "$LIDAR_PORT"; fail "something holds $LIDAR_PORT (above)"; fi
-  ok "nothing holds $PORT or $LIDAR_PORT"
+  ok "nothing holds $LIDAR_PORT"
 }
 
 wait_log() {   # FILE PATTERN SECONDS: true when the pattern appears

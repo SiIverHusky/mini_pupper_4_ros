@@ -235,30 +235,47 @@ then log out and in:
 DOMAIN=21 bash src/mini_pupper_4_bringup/scripts/install_robot.sh
 ```
 
-`install_robot.sh` installs ROS 2 packages and the `mp4-sim` and `mp4-rl` Python
-packages (without MuJoCo or PyTorch), builds the workspace in `~/ros2_ws`, gives
+`install_robot.sh` installs ROS 2 packages, MuJoCo and the `mp4-sim` and `mp4-rl`
+Python packages (without PyTorch), builds the workspace in `~/ros2_ws`, gives
 your user a real-time priority limit, turns Ubuntu's automatic updates off (an
 upgrade during a walk can starve the driver; `KEEP_UPDATES=1` leaves them on)
 and saves the robot's ROS domain in `~/.mp4_env`. Give each robot its own
 domain, and set the same one on the laptop that runs RViz2.
 
-Put the robot on the floor, then, inside `tmux` on the Pi:
+Calibrate once per robot before its first start, and again after a servo is
+recalibrated or a leg remounted. Each robot's servo offsets are stored on its
+servo board, and the driver refuses to arm policies made for offsets more than
+1 deg away. `calibrate_robot.sh` reads the offsets (the legs move: the board
+stands the robot up about 2 s after the read, so keep hands clear), exports the
+released walker and get-up again for them, checks each joint's range against
+the trained one (PASS, WARN or FAIL in `report.md`) and writes the result to
+`~/.config/mini_pupper_4/policies/`, which the start then uses:
 
 ```bash
 S=$(ros2 pkg prefix mini_pupper_4_bringup)/share/mini_pupper_4_bringup/scripts
+bash $S/calibrate_robot.sh
+```
+
+Put the robot on the floor, then, inside `tmux` on the Pi:
+
+```bash
 bash $S/start_robot.sh                            # goals typed in, or clicked in RViz2
 GOALS="0.5,0 0.5,0.5,90" bash $S/start_robot.sh   # goals x,y[,heading deg] in turn
 ```
 
 The start:
 
-1. refuses an unset ROS domain, a servo or LiDAR port that something else
-   holds, and a locomotion node that is already running;
-2. starts `stack.launch.py` with the legs idle (the servo board holds the
-   stand), records a `ros2 bag`, and waits for the driver's report and for
-   Nav2. It stops if the driver would refuse to arm (for example another
-   robot's calibration: export this robot's policies and pass
-   `POLICIES=folder`) or if the driver or the walker has no real-time priority;
+1. refuses an unset ROS domain, a running `mp4-robot` service, a servo or
+   LiDAR port that something else holds, and a locomotion node that is
+   already running (`pi-announce`, which shows the Pi's address on the
+   robot's screen, may run: it lets go of the port);
+2. starts `stack.launch.py` with this robot's calibrated policies (or
+   `POLICIES=folder`; `POLICIES=` for the packaged ones) and the legs idle
+   (the servo board holds the stand), records a `ros2 bag`, and waits for the
+   driver's report and for Nav2. It stops if the driver would refuse to arm
+   (for example offsets that differ from the policies' calibration: run
+   `calibrate_robot.sh`) or if the driver or the walker has no real-time
+   priority;
 3. asks for one Enter ("hands off"), arms the legs and checks that the driver
    streams;
 4. sends each goal in the map's frame, which starts at the robot's start pose
@@ -326,7 +343,8 @@ python3 $S/turn_test.py turns.json after_walk
 - `mini_pupper_4_bringup/behavior_footprint.py`: the `behavior_footprint` node.
 - `mini_pupper_4_bringup/mode.py`: `MP4_MODE` and the gait names.
 - `scripts/`: the robot's one-command start (`start_robot.sh`,
-  `start_robot_lib.sh`), `install_robot.sh`, `estop.py`, `cancel_goal.sh`,
+  `start_robot_lib.sh`), `install_robot.sh`, `calibrate_robot.sh` (with its
+  helper `calibrate_robot.py`), `estop.py`, `cancel_goal.sh`,
   `turn_test.py` and `count_publishers.py`.
 - `config/ekf.yaml`: the EKF's parameters.
 - `config/nav2_rl_robot.yaml`, `config/nav2_rl_robot_fast.yaml`,
