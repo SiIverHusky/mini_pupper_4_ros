@@ -9,8 +9,14 @@
 set -u
 D=/tmp/robot_link; mkdir -p "$D"
 URL="http://localhost:${RVIZ_NOVNC_PORT:-6082}/vnc.html?autoconnect=true&resize=scale"
-stop_group() { [ -f "$D/$1.pid" ] && kill -INT -- "-$(cat "$D/$1.pid")" 2>/dev/null; rm -f "$D/$1.pid"; }
-stop() { stop_group rviz; stop_group bridge; sleep 1; }
+stop_group() {   # NAME: stop the process group robot_link started (SIGTERM: a background job ignores SIGINT)
+  local g; [ -f "$D/$1.pid" ] || return 0; g=$(cat "$D/$1.pid"); rm -f "$D/$1.pid"
+  kill -TERM -- "-$g" 2>/dev/null || return 0
+  alive() { ps -eo pgid=,stat= | awk -v g="$g" '$1 == g && $2 !~ /^Z/ {f = 1} END {exit !f}'; }   # exited = gone or a zombie
+  for _ in $(seq 1 10); do alive || return 0; sleep 0.5; done
+  kill -KILL -- "-$g" 2>/dev/null
+}
+stop() { stop_group rviz; stop_group bridge; }
 case "${1:-}" in
   --stop) stop; echo "robot link stopped"; exit 0;;
   ""|-h|--help) sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//'; exit 2;;
