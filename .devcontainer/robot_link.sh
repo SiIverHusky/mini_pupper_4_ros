@@ -71,9 +71,10 @@ LVER=$(zenoh-bridge-ros2dds --version 2>/dev/null | tail -1 | awk '{print $NF}')
 [ "$RVER" = "$LVER" ] || echo "WARNING: the robot's link is $RVER, this container's $LVER: update the older one if anything is missing"
 WHO="ROS domain $DOMAIN"; [ "$DOMAIN" -ge 21 ] 2>/dev/null && [ "$DOMAIN" -le 40 ] && WHO="group $((DOMAIN - 20))'s robot (ROS domain $DOMAIN)"
 set +u; source "$ROS_WORKSPACE/install/setup.bash" 2>/dev/null; set -u
-for _ in $(seq 1 20); do ros2 topic list --no-daemon 2>/dev/null | grep -qx /scan && break; sleep 1; done
-ros2 topic list --no-daemon 2>/dev/null | grep -qx /scan || { stop; echo "FAIL: connected to $WHO, but its topics aren't arriving (log: $D/bridge.log)"; exit 1; }
-timeout 10 ros2 topic echo --once /scan --field header.frame_id >/dev/null 2>&1 || { stop; echo "FAIL: connected to $WHO, but no scan arrives: is its lidar running?"; exit 1; }
+seen=0   # the routes take a moment to settle after the robot's bridge starts: wait for the topic, then for its data
+for _ in $(seq 1 20); do ros2 topic list --no-daemon 2>/dev/null | grep -qx /scan && { seen=1; break; }; sleep 1; done
+[ "$seen" = 1 ] || { stop; echo "FAIL: connected to $WHO, but its topics aren't arriving (log: $D/bridge.log)"; exit 1; }
+timeout 15 ros2 topic echo --once /scan --field header.frame_id >/dev/null 2>&1 || { stop; echo "FAIL: connected to $WHO, but no scan arrives: is its lidar running?"; exit 1; }
 timeout 10 ros2 topic echo --once --qos-durability transient_local --qos-reliability reliable /map --field info.width >/dev/null 2>&1 ||
   echo "(no map yet: SLAM sends one within a few seconds of the start)"
 lag=$(timeout 15 python3 - <<'EOF' 2>/dev/null
