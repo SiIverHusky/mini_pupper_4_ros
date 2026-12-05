@@ -41,6 +41,20 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     ros-${ROS_DISTRO}-rmw-cyclonedds-cpp && \
     rm -rf /var/lib/apt/lists/*
 
+# The bridge robot_link uses to reach a real robot (zenoh-bridge-ros2dds, a pinned release, checked)
+ARG TARGETARCH
+ARG ZENOH_BRIDGE=1.10.2
+RUN case "${TARGETARCH}" in \
+      amd64) arch=x86_64; sum=d6c3ff1c6886b9a284dd2b192a0acbdd5240aea266ad07e8febfcc0b6bce06bc ;; \
+      arm64) arch=aarch64; sum=af4ee9ee4b442a88dcff9051c56ff853025efbaf6ffb8405f7bc24a761b7b9da ;; \
+      *) echo "no bridge for ${TARGETARCH}"; exit 1 ;; \
+    esac && \
+    python3 -c "import sys, urllib.request; urllib.request.urlretrieve(sys.argv[1], '/tmp/zb.zip')" \
+      "https://github.com/eclipse-zenoh/zenoh-plugin-ros2dds/releases/download/${ZENOH_BRIDGE}/zenoh-plugin-ros2dds-${ZENOH_BRIDGE}-${arch}-unknown-linux-gnu-standalone.zip" && \
+    echo "${sum}  /tmp/zb.zip" | sha256sum -c - && \
+    python3 -c "import zipfile; zipfile.ZipFile('/tmp/zb.zip').extract('zenoh-bridge-ros2dds', '/usr/local/bin')" && \
+    chmod 755 /usr/local/bin/zenoh-bridge-ros2dds && rm /tmp/zb.zip
+
 # The simulator and the learned policies' code. --no-deps keeps PyTorch out (only training needs it).
 RUN python3 -m pip install --no-cache-dir --break-system-packages "mujoco==3.7.0" && \
     python3 -m pip install --no-cache-dir --break-system-packages --no-deps \
@@ -70,8 +84,9 @@ USER root
 COPY .devcontainer/start_vnc.sh /usr/local/bin/start_vnc
 COPY .devcontainer/configure_dds.sh /usr/local/bin/configure_dds
 COPY .devcontainer/setup_check.sh /usr/local/bin/setup_check
+COPY .devcontainer/robot_link.sh /usr/local/bin/robot_link
 COPY .devcontainer/entrypoint.sh /entrypoint.sh
-RUN chmod +x /usr/local/bin/start_vnc /usr/local/bin/configure_dds /usr/local/bin/setup_check /entrypoint.sh
+RUN chmod +x /usr/local/bin/start_vnc /usr/local/bin/configure_dds /usr/local/bin/setup_check /usr/local/bin/robot_link /entrypoint.sh
 
 # The workspace, prebuilt
 COPY --chown=${USERNAME}:${USERNAME} src ${ROS_WORKSPACE}/src

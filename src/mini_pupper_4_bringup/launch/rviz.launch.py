@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """RViz: the robot, the scan, the map, the plan. Start it first and watch each layer appear. Send a goal with the
-"Nav2 Goal" button (map frame)."""
+"Nav2 Goal" button (map frame). With MP4_MODE=robot it shows the real robot (robot_link connects it): goals with the
+"2D Goal Pose" button."""
 import os
 
 from launch import LaunchDescription
@@ -8,11 +9,12 @@ from launch.substitutions import PathJoinSubstitution
 from launch_ros.actions import Node
 from launch_ros.substitutions import FindPackageShare
 
-from mini_pupper_4_bringup.mode import use_sim_time
+from mini_pupper_4_bringup.mode import mode, use_sim_time
 
 
 def generate_launch_description():
-    config = PathJoinSubstitution([FindPackageShare("mini_pupper_4_bringup"), "config", "stack.rviz"])
+    view = "robot.rviz" if mode() == "robot" else "stack.rviz"
+    config = PathJoinSubstitution([FindPackageShare("mini_pupper_4_bringup"), "config", view])
     display = os.environ.get("RVIZ_DISPLAY") or os.environ.get("DISPLAY", ":0")
     return LaunchDescription([
         Node(package="rviz2", executable="rviz2", output="screen", arguments=["-d", config],
