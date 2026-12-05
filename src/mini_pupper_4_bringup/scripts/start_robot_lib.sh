@@ -73,6 +73,26 @@ start_bg() {   # LABEL COMMAND...: run in the background, output to OUT/LABEL.lo
   PIDS+=("$!"); LAST_PID=$!
   say "started $label (pid $!)"
 }
+link_start() {   # the laptop link: a bridge laptops connect to (robot_link IP in the workshop image); LINK=0: none
+  [ "${LINK:-1}" = 1 ] || return 0
+  local bridge=${LINK_BRIDGE:-$HOME/.local/bin/zenoh-bridge-ros2dds}
+  [ -x "$bridge" ] || { say "no laptop link: $bridge is missing (install_robot.sh installs it)"; return 0; }
+  # Topics only (services and actions need CycloneDDS on both sides; the robot runs Fast DDS). Laptops choose what they
+  # take and send; nothing may publish the walker's joint targets but the walker.
+  cat > "$OUT/link.json5" <<EOF
+{
+  mode: "router",
+  metadata: { name: "Mini Pupper", ros_domain: ${ROS_DOMAIN_ID} },
+  listen: { endpoints: ["tcp/0.0.0.0:7447"] },
+  scouting: { multicast: { enabled: false }, gossip: { enabled: false } },
+  plugins: { ros2dds: { deny: {
+    publishers: [], subscribers: ["/joint_trajectory_controller/joint_trajectory"],
+    service_servers: [".*"], service_clients: [".*"], action_servers: [".*"], action_clients: [".*"] } } },
+}
+EOF
+  start_bg link "$bridge" -c "$OUT/link.json5"
+  say "laptops connect with: robot_link $(hostname -I | awk '{print $1}')"
+}
 running() { local st; st=$(ps -o stat= -p "$1" 2>/dev/null) && [ "${st:0:1}" != Z ]; }   # a zombie has exited
 stop_pids() {  # PID...: SIGINT, then SIGTERM, then SIGKILL, waiting on these PIDs only
   local p alive i sig ps=()

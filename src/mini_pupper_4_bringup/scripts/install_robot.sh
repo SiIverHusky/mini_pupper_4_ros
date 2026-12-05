@@ -6,8 +6,8 @@
 #   DOMAIN=21 bash src/mini_pupper_4_bringup/scripts/install_robot.sh     # also save this robot's ROS domain
 # It builds the workspace in MP4_WS (default ~/ros2_ws) from this clone's src/, installs the Python packages without
 # their heavy extras (no PyTorch: the robot doesn't train) and MuJoCo (calibrate_robot.sh's policy export loads the
-# robot's model), gives this user a real-time priority limit, and turns Ubuntu's automatic updates off (KEEP_UPDATES=1
-# leaves them on). Log out and in afterwards.
+# robot's model) and the laptop link's bridge, gives this user a real-time priority limit, and turns Ubuntu's automatic
+# updates off (KEEP_UPDATES=1 leaves them on). Log out and in afterwards.
 set -u
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 REPO=$(cd "$HERE/../../.." && pwd)
@@ -35,6 +35,15 @@ ros2 pkg list | grep -E 'mini_pupper_4|ldlidar'
 ros2 pkg list | grep -qx ldlidar_stl_ros2 || echo 'FAIL: ldlidar_stl_ros2 not built (the lidar layer needs it)'
 ros2 pkg list | grep -qx mini_pupper_4_nav_plugins || echo 'FAIL: mini_pupper_4_nav_plugins not built (the robot Nav2 files need it)'
 python3 -c "import mp4_sim, mp4_rl, mujoco, serial; print('python packages ok')"
+# The laptop link's bridge (zenoh-bridge-ros2dds, a pinned release): start_robot.sh runs it so that laptops can watch the
+# robot and send goals (robot_link in the workshop image).
+ZB=1.10.2; ZB_SHA256=af4ee9ee4b442a88dcff9051c56ff853025efbaf6ffb8405f7bc24a761b7b9da
+mkdir -p ~/.local/bin
+curl -fsSL -o /tmp/zenoh-bridge.zip "https://github.com/eclipse-zenoh/zenoh-plugin-ros2dds/releases/download/$ZB/zenoh-plugin-ros2dds-$ZB-aarch64-unknown-linux-gnu-standalone.zip" &&
+  echo "$ZB_SHA256  /tmp/zenoh-bridge.zip" | sha256sum -c - &&
+  python3 -c "import sys, zipfile; zipfile.ZipFile(sys.argv[1]).extract('zenoh-bridge-ros2dds', sys.argv[2])" /tmp/zenoh-bridge.zip ~/.local/bin &&
+  chmod 755 ~/.local/bin/zenoh-bridge-ros2dds || echo 'FAIL: the laptop link bridge was not installed'
+rm -f /tmp/zenoh-bridge.zip
 # Real-time priority for the driver and the walker without sudo at every start: an rtprio limit for this user (with the
 # Pi busy, a driver without it can miss the servo board's 100 ms watchdog). Applies to logins made after this: log out
 # and in (and end any tmux server started before: tmux kill-server).

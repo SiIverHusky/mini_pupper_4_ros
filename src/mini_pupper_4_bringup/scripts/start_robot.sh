@@ -1,7 +1,7 @@
 #!/bin/bash
 # SPDX-License-Identifier: Apache-2.0
 # Start the whole stack on the robot's Raspberry Pi and walk it on Nav2 goals: one command, one Enter. THE ROBOT WALKS.
-#   bash start_robot.sh                          goals typed here or clicked in RViz ("Nav2 Goal")
+#   bash start_robot.sh                          goals typed here or clicked in RViz on a laptop ("2D Goal Pose")
 #   GOALS="0.5,0 0.5,0.5" bash start_robot.sh    goals sent in turn, no questions (x,y[,heading deg] each)
 # Order: the checks that can refuse (the ROS domain, the ports, the calibration), then every layer with the legs NOT armed
 # (the servo board holds the robot's stand), then, when Nav2 is ready, one "hands off, Enter": the driver arms and the
@@ -28,6 +28,7 @@
 #   TURN_WZ      the slowest turn on the spot the RL walker sends (rad/s; the launch default 1.0; 0: as Nav2 commands)
 #   TURN_CREEP   forward speed added to a turn on the spot (m/s; default 0)
 #   BAG=0        no ros2 bag recording        GOAL_TIMEOUT  seconds per goal (default 180)
+#   LINK=0       no laptop link (by default laptops can watch and send goals: robot_link <this robot's IP>)
 #   ACCEPT_S     seconds to wait for Nav2 to start a goal before sending it once more (default 20)
 #   RESEND_M     a goal Nav2 reports reached but SLAM puts more than this far away (m; default 0.15) is sent once more;
 #                0: never
@@ -78,6 +79,7 @@ if [ "${BAG:-1}" = 1 ]; then   # before arming: a new ROS process stalls the oth
   BAG_PID=$LAST_PID
 fi
 start_bg load bash -c 'while true; do echo "== $(date +%H:%M:%S) $(vcgencmd measure_temp 2>/dev/null)"; top -b -d 2 -n 2 -w 160 | awk "/^top -/{n++} n==2" | head -16; sleep 3; done'
+link_start
 wait_log "$LOG" "lifecycle_manager_navigation\].*Managed nodes are active" 120 || { grep -E "ERROR|FATAL" "$LOG" | tail -5; fail "Nav2 did not come up in 120 s (stack.log)"; }
 n=$(python3 -B "$HERE/count_publishers.py" /joint_trajectory_controller/joint_trajectory --wait 5 2>/dev/null)
 [ "${n:-0}" = 1 ] || fail "expected exactly one joint-target publisher (the locomotion layer), found ${n:-0}"
