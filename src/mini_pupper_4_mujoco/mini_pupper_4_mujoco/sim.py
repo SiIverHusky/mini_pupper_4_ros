@@ -18,6 +18,11 @@ walking is unchanged.
 raised until nothing penetrates the floor by more than 2 mm; and ``midfall``: rolled 55 degrees to the left and still
 rolling at 4 rad/s about the feet. A nose-up start is not offered: at the stand's joint angles it tips back onto its
 feet or its back within a second. ``push`` adds a horizontal velocity to the base, in the body's yaw frame.
+
+``layout`` chooses the course (``course.LAYOUTS``): ``maze`` (the default) or a flat layout of walls only.
+Wall contact: ``wall_force()`` is the total normal force (N) between the robot and the layout's walls now;
+``take_wall_force()`` is its (largest, mean) over the physics steps since the last call. The walls cannot move, so
+this force measures how hard the robot pushes a wall.
 """
 from __future__ import annotations
 
@@ -50,7 +55,8 @@ OVERLAP_M = 0.002           # m: a start penetrating the floor more than this is
 class Sim:
     def __init__(self, with_course: bool = True, steps: bool = True, delay_ms: int = 13,
                  lidar_xyz=(0.0434, 0.0, 0.045), lidar_yaw: float = -math.pi / 2, lidar_beams: int = 450,
-                 lidar_range=(0.02, 8.0), lidar_noise: float = 0.01, seed: int = 0, getup_contacts: bool = True):
+                 lidar_range=(0.02, 8.0), lidar_noise: float = 0.01, seed: int = 0, getup_contacts: bool = True,
+                 layout: str = "maze"):
         motors = bank.load_models({role: paths.ACTUATOR_PARAMS / "md300" / f for role, f in MOTORS.items()})
         for motor in motors.values():
             choice.apply_md300_firmware(motor.actuator, choice.MD300_FIRMWARE)
@@ -61,8 +67,9 @@ class Sim:
             contact.stiff_contacts(spec, contact.CONTACT_SOLREF)
         bank.add_servos(spec, motors)
         course.add_floor(spec)
+        self.layout = course.get_layout(layout)
         if with_course:
-            course.add_course(spec, steps=steps)
+            course.add_layout(spec, layout, steps=steps)
         spec.worldbody.add_light(pos=[0, 0, 3], dir=[0, 0, -1], type=mujoco.mjtLightType.mjLIGHT_DIRECTIONAL)
         self.m = spec.compile()
         self.m.opt.timestep = fits.PHYSICS_DT
@@ -79,6 +86,14 @@ class Sim:
         self.acc = self.m.sensor("imu_lin_acc").adr[0]
         self.imu_site = self.m.site("imu").id
         self.base = self.m.body("base").id
+        # Wall contact: which geoms are the layout's walls, which are the robot's.
+        self.is_wall = np.zeros(self.m.ngeom, dtype=bool)
+        if with_course:
+            self.is_wall[[self.m.geom(name).id for name in self.layout.walls]] = True
+        self.is_robot = self.m.geom_bodyid != 0
+        self.has_walls = bool(self.is_wall.any())
+        self._cf = np.zeros(6)
+        self._wall_max, self._wall_sum, self._wall_n = 0.0, 0.0, 0
         self.rng = np.random.default_rng(seed)
         # Lidar beams in the lidar frame, counter-clockwise from its x axis, as the LD06 driver publishes them.
         self.lidar_xyz, self.lidar_yaw = np.asarray(lidar_xyz, float), float(lidar_yaw)
@@ -88,7 +103,10 @@ class Sim:
         self.geomgroup = np.zeros(6, dtype=np.uint8)
         self.geomgroup[course.GROUP] = 1
         self.t = 0.0
-        self.reset()
+        if layout == "maze":
+            self.reset()
+        else:                       # reset()'s default spot is in the maze's start area: another layout may have a wall there
+            self.reset(*next(iter(self.layout.starts.values())))
 
     # ------------------------------------------------------------------ state
     def reset(self, x=-0.55, y=0.0, yaw=0.0, servo_targets=None):
@@ -104,6 +122,7 @@ class Sim:
         self.bank.reset()
         self.bank.set_targets(target.ravel())
         self.t = 0.0
+        self._wall_max, self._wall_sum, self._wall_n = 0.0, 0.0, 0
 
     def reset_fallen(self, pose: str, x=-0.55, y=0.0, yaw=0.0):
         """Place the robot lying in ``pose`` (FALLEN_POSES) at (x, y), heading ``yaw``, the joints at the calibrated
@@ -159,7 +178,34 @@ class Sim:
         for _ in range(n):
             self.bank.update()
             mujoco.mj_step(self.m, self.d)
+            f = self.wall_force()
+            self._wall_sum += f
+            self._wall_n += 1
+            if f > self._wall_max:
+                self._wall_max = f
         self.t = float(self.d.time)
+
+    # ------------------------------------------------------------------ wall contact
+    def wall_force(self) -> float:
+        """The total normal contact force (N) between the robot's geoms and the layout's wall geoms, for the contacts
+        and constraint forces of the last physics step (0 with no walls or no contact)."""
+        n = self.d.ncon
+        if n == 0 or not self.has_walls:
+            return 0.0
+        g = self.d.contact.geom[:n]
+        a, b = g[:, 0], g[:, 1]
+        hit = np.flatnonzero((self.is_wall[a] & self.is_robot[b]) | (self.is_wall[b] & self.is_robot[a]))
+        total = 0.0
+        for i in hit:
+            mujoco.mj_contactForce(self.m, self.d, int(i), self._cf)
+            total += abs(float(self._cf[0]))
+        return total
+
+    def take_wall_force(self):
+        """(largest, mean) of ``wall_force`` over the physics steps since the last call (0, 0 with none), then start again."""
+        out = (self._wall_max, self._wall_sum / self._wall_n if self._wall_n else 0.0)
+        self._wall_max, self._wall_sum, self._wall_n = 0.0, 0.0, 0
+        return out
 
     # ------------------------------------------------------------------ sensors
     def joints(self):

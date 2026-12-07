@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Fixtures: the fake servo board of mini_pupper_4_rl's tests (tests/cpu/fake_esp32.py, imported in place), at the
-runner tests' fixed calibration. Set MP4_RL_REPO to a checkout of mini_pupper_4_rl."""
+runner tests' fixed calibration, and ``fake_firmware_dev.FakeSessionRobot`` (the robot firmware's session rules) built on
+it. Set MP4_RL_REPO to a checkout of mini_pupper_4_rl."""
 import gc
 import os
 import sys
@@ -39,20 +40,48 @@ else:
 
 
     @pytest.fixture
-    def make_core(robot):
+    def session_robot(monkeypatch):
+        """The fake robot with the robot firmware's session rules (fake_firmware_dev.py)."""
+        from fake_firmware_dev import FakeSessionRobot
+        gc.collect()
+        monkeypatch.setattr(rn, "HOLD_AFTER_S", 0.2)
+        f = FakeSessionRobot(C, MOUNT, rn.IDENTIFIED)
+        yield f
+        f.close()
+
+
+    def _core_factory(robot):
         from mini_pupper_4_driver import core as dc
         made = []
 
         def make(**kw):
             log = []
+            kw.setdefault("warm_s", 0.3)
             core = dc.DriverCore(robot.port, contract=C, mount=MOUNT, out=log.append, **kw)
             core.log = log
             made.append(core)
             return core
-        yield make
+        return make, made
+
+
+    def _close_all(made):
         for core in made:
             try:
                 core.estop() if core.streaming else None
                 core.close()
             except Exception:
                 pass
+
+
+    @pytest.fixture
+    def make_core(robot):
+        make, made = _core_factory(robot)
+        yield make
+        _close_all(made)
+
+
+    @pytest.fixture
+    def make_session_core(session_robot):
+        make, made = _core_factory(session_robot)
+        yield make
+        _close_all(made)

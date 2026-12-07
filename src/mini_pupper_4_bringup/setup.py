@@ -11,10 +11,12 @@ setup(
         ("share/" + package, ["package.xml"]),
         ("share/" + package + "/config", glob("config/*")),
         ("share/" + package + "/launch", glob("launch/*.py")),
+        ("share/" + package + "/scripts", glob("scripts/*")),
     ],
     install_requires=["setuptools"],
     zip_safe=True,
     license="Apache-2.0",
     entry_points={"console_scripts": ["odometry = mini_pupper_4_bringup.odometry_node:main",
-                                      "check = mini_pupper_4_bringup.check:main"]},
+                                      "check = mini_pupper_4_bringup.check:main",
+                                      "behavior_footprint = mini_pupper_4_bringup.behavior_footprint:main"]},
 )

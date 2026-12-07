@@ -19,6 +19,9 @@ no host ROS 2 installation is needed.
 | Simulate the maze in MuJoCo | [MuJoCo package](src/mini_pupper_4_mujoco/README.md) |
 | Assemble the autonomy stack layer by layer | [Bringup package](src/mini_pupper_4_bringup/README.md) |
 | Run the robot's servo board from ROS 2 | [Driver package](src/mini_pupper_4_driver/README.md) |
+| Walk the robot on Nav2 goals with one command | [Robot start](src/mini_pupper_4_bringup/README.md#start-the-robot-with-one-command) |
+| Check Nav2's progress on the SLAM map | [Nav2 plugins package](src/mini_pupper_4_nav_plugins/README.md) |
+| Run the MuJoCo stack without VS Code | [Workshop image](#workshop-image) |
 
 ## 1. Install the required tools
 
@@ -89,6 +92,30 @@ To make the robot walk, stop that launch and follow the
 To run the maze in MuJoCo instead, with the RL walker or the Stanford gait,
 SLAM Toolbox and Nav2, see
 [`mini_pupper_4_mujoco`](src/mini_pupper_4_mujoco/README.md).
+
+## Workshop image
+
+`.devcontainer/Dockerfile.workshop` builds an image for the MuJoCo stack alone:
+ROS 2 Jazzy, MuJoCo, SLAM Toolbox, Nav2 and RViz2 in the browser, with this
+workspace already built and no Gazebo. Build it from the repository root, for
+your own computer or for both amd64 and arm64:
+
+```bash
+docker build -f .devcontainer/Dockerfile.workshop -t mp4-workshop .
+docker buildx build --platform linux/amd64,linux/arm64 -f .devcontainer/Dockerfile.workshop -t mp4-workshop .
+```
+
+Start it and run the setup check, which starts the simulated robot and RViz2,
+checks the simulator's topics and reports how fast this computer runs the
+simulation:
+
+```bash
+docker run -it --rm -p 6082:6082 mp4-workshop
+setup_check
+```
+
+Then open <http://localhost:6082/vnc.html?autoconnect=true&resize=scale>: RViz2
+shows a grid with panels on both sides. Press **Ctrl-C** to end the check.
 
 ## 5. Build after editing source
 

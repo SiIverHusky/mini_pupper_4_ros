@@ -139,15 +139,50 @@ def test_an_offset_0_5_deg_off_warns_and_arms(robot, make_core):
     assert any("offsets" in w for w in core.warnings)
 
 
-def test_refuses_a_latched_fault_then_clear_arms(robot, make_core):
-    robot.latched, robot.fault_servo = p.ST_FAULT_CUR, 2
+def test_refuses_a_latched_fault_on_a_hot_robot_then_clear_arms(robot, make_core):
+    robot.latched, robot.fault_servo = p.ST_FAULT_TEMP, 2
+    robot.temps_dc = [315] * 11 + [580]
     first = make_core()
-    refused(first, "--clear")
+    refused(first, "rest limp")
     assert not robot.armed_seen
     first.close()                                     # the port is opened exclusively
     core = make_core(clear=True)
     armed(core)
     assert robot.latched == 0
+
+
+def test_clears_a_latched_guard_fault_once_the_robot_is_cool(robot, make_core):
+    robot.latched, robot.fault_servo = p.ST_FAULT_CUR, 2
+    core = make_core()
+    armed(core)
+    assert robot.latched == 0
+
+
+def test_refuses_a_board_fault(robot, make_core):
+    robot.latched, robot.fault_servo = p.ST_FAULT_BOARD, 2
+    refused(make_core(), "look at the board")
+    assert not robot.armed_seen
+
+
+def test_arm_request_after_a_publish_only_start(robot, make_core):
+    core = make_core()
+    core.start(publish_only=True)
+    assert not robot.armed_seen and core.publish_only
+    core.arm_request()
+    assert core.streaming and robot.armed_seen and not core.publish_only
+    core.set_targets({})
+    core.stop()
+
+
+def test_a_servo_above_the_backstop_goes_limp_while_holding(robot, make_core):
+    core = make_core()
+    core.start(publish_only=True)
+    robot.temps_dc = [315] * 11 + [810]
+    deadline = time.monotonic() + 3.0
+    while not core._estopped and time.monotonic() < deadline:
+        time.sleep(0.05)
+    assert core._estopped and any("limp" in w for w in core.warnings)
+    assert core.status()["temp_max_c"] == 81.0 and core.status()["temp_max_servo"] == 12
 
 
 def test_refuses_without_imu(robot, make_core):

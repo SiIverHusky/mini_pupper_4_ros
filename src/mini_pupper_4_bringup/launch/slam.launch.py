@@ -1,6 +1,10 @@
 # SPDX-License-Identifier: Apache-2.0
 """Layer 6: mapping. slam_toolbox builds the map from the scans and keeps the robot's place on it (map -> odom),
-correcting the odometry's drift."""
+correcting the odometry's drift. Simulation and robot use the same settings, config/slam_robot.yaml: walls seen from
+0.02 m, 2.5 cm cells, a 0.5 m scan-matching window.
+
+    ros2 launch mini_pupper_4_bringup slam.launch.py
+"""
 from launch import LaunchDescription
 from launch.actions import IncludeLaunchDescription
 from launch.launch_description_sources import PythonLaunchDescriptionSource
@@ -11,9 +15,11 @@ from mini_pupper_4_bringup.mode import use_sim_time
 
 
 def generate_launch_description():
+    args = {"start_lidar": "false", "use_sim_time": str(use_sim_time()).lower(),
+            "slam_params_file": PathJoinSubstitution([FindPackageShare("mini_pupper_4_bringup"), "config", "slam_robot.yaml"])}
     return LaunchDescription([
         IncludeLaunchDescription(
             PythonLaunchDescriptionSource(PathJoinSubstitution(
                 [FindPackageShare("mini_pupper_4_navigation"), "launch", "slam.launch.py"])),
-            launch_arguments={"start_lidar": "false", "use_sim_time": str(use_sim_time()).lower()}.items()),
+            launch_arguments=args.items()),
     ])

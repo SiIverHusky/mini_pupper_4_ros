@@ -314,14 +314,15 @@ collision_monitor:
     stop_pub_timeout: 2.0
     # Two stop polygons that cannot hold the robot against a wall (a footprint-sized stop box would block every
     # command once a wall touches the body, moving away included):
-    # - PolygonInset: 2 cm inside the body. A wall cannot get inside it, so it only stops on gross penetration.
-    # - VelocityPolygonStop: chosen by the commanded direction. Each box reaches 3 cm beyond the body on the side
-    #   the robot moves toward and stays inside the body on the others: motion toward a touching wall stops,
-    #   motion away from it passes.
+    # - PolygonInset: well inside the body. A wall cannot get inside it, so it only stops on gross penetration.
+    # - VelocityPolygonStop: chosen by the commanded direction. Each box reaches beyond the body on the side the
+    #   robot moves toward and stays inside the body on the others: motion toward a touching wall stops, motion
+    #   away from it passes. The boxes reach 0.04 m to each side: the classic gait slides against the notch at the
+    #   foot of the ridge's far slope, where the scan puts the wall 0.045-0.050 m from the centre line.
     polygons: ["PolygonInset", "VelocityPolygonStop"]
     PolygonInset:
       type: polygon
-      points: "[[0.10, 0.05], [0.10, -0.05], [-0.09, -0.05], [-0.09, 0.05]]"
+      points: "[[0.10, 0.04], [0.10, -0.04], [-0.09, -0.04], [-0.09, 0.04]]"
       action_type: stop
       min_points: 4
       visualize: true
@@ -338,7 +339,7 @@ collision_monitor:
       # The first match wins. "stopped" comes first: at rest the direction reads 0, which would match "forward".
       velocity_polygons: ["stopped", "forward", "left", "right", "backward"]
       stopped:
-        points: "[[0.10, 0.05], [0.10, -0.05], [-0.09, -0.05], [-0.09, 0.05]]"
+        points: "[[0.10, 0.04], [0.10, -0.04], [-0.09, -0.04], [-0.09, 0.04]]"
         linear_min: 0.0
         linear_max: 0.005
         theta_min: -2.0
@@ -346,7 +347,7 @@ collision_monitor:
         direction_start_angle: -3.1416
         direction_end_angle: 3.1416
       forward:
-        points: "[[0.15, 0.05], [0.15, -0.05], [-0.09, -0.05], [-0.09, 0.05]]"
+        points: "[[0.15, 0.04], [0.15, -0.04], [-0.09, -0.04], [-0.09, 0.04]]"
         linear_min: 0.0
         linear_max: 1.0
         theta_min: -2.0
@@ -354,7 +355,7 @@ collision_monitor:
         direction_start_angle: -1.05
         direction_end_angle: 1.05
       left:
-        points: "[[0.10, 0.10], [0.10, -0.05], [-0.09, -0.05], [-0.09, 0.10]]"
+        points: "[[0.10, 0.10], [0.10, -0.04], [-0.09, -0.04], [-0.09, 0.10]]"
         linear_min: 0.0
         linear_max: 1.0
         theta_min: -2.0
@@ -362,7 +363,7 @@ collision_monitor:
         direction_start_angle: 1.05
         direction_end_angle: 2.09
       right:
-        points: "[[0.10, 0.05], [0.10, -0.10], [-0.09, -0.10], [-0.09, 0.05]]"
+        points: "[[0.10, 0.04], [0.10, -0.10], [-0.09, -0.10], [-0.09, 0.04]]"
         linear_min: 0.0
         linear_max: 1.0
         theta_min: -2.0
@@ -370,7 +371,7 @@ collision_monitor:
         direction_start_angle: -2.09
         direction_end_angle: -1.05
       backward:
-        points: "[[0.10, 0.05], [0.10, -0.05], [-0.14, -0.05], [-0.14, 0.05]]"
+        points: "[[0.10, 0.04], [0.10, -0.04], [-0.14, -0.04], [-0.14, 0.04]]"
         linear_min: 0.0
         linear_max: 1.0
         theta_min: -2.0

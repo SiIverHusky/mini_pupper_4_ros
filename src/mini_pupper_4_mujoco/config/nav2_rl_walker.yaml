@@ -1,8 +1,14 @@
-# Nav2 (Jazzy) parameters for the RL walker in the MuJoCo maze (maze.launch.py locomotion:=rl).
+# Nav2 (Jazzy) parameters for the RL walker in the MuJoCo maze (maze.launch.py locomotion:=rl, and the bringup's
+# navigation layer in simulation). The robot's settings (mini_pupper_4_bringup/config/nav2_rl_robot.yaml) at 0.12 m/s
+# forward and with the simulation's timeouts and behaviour turn rates.
 # Based on mini_pupper_4_navigation/config/nav2.yaml, tuned for the maze's 0.35 m passages.
 # Nav2's navigation_launch.py loads this file with substitutions enabled, which resolves the behaviour-tree paths.
-# On the ridge's 29-degree far slope the RL walker can neither turn in place nor walk slower than about
-# 0.08 m/s, so the controller never rotates in place and keeps a minimum speed of 0.08 m/s.
+# The controller walks forward and never slower than 0.08 m/s (the RL walker's slowest walk on the ridge's 29-degree
+# far slope); a heading error above 0.3 rad is first turned on the spot (the walker turns on the spot at turn_wz,
+# 1.0 rad/s, or faster). Plans keep the body's half width off walls. No progress on SLAM's map pose in 8 s
+# (MapProgressChecker, from mini_pupper_4_nav_plugins) starts the recoveries of navigate_to_pose_fast.xml. The costmaps
+# read only level scans (scan_costmap); the back-up checks its own, inset footprint (behavior_footprint, started with
+# Nav2). Goes with SLAM's settings in mini_pupper_4_bringup/config/slam_robot.yaml.
 
 amcl:
   ros__parameters:
@@ -51,12 +57,12 @@ bt_navigator:
     robot_base_frame: base_link
     odom_topic: /odom
     bt_loop_duration: 10
-    default_server_timeout: 20
+    default_server_timeout: 500   # ms: a busy machine may take longer than 20 to answer just after start-up
     wait_for_service_timeout: 1000
     filter_duration: 0.3
     transform_tolerance: 0.3
-    # Recoveries for every failure, no spin, a short back-up.
-    default_nav_to_pose_bt_xml: $(find-pkg-share mini_pupper_4_mujoco)/config/navigate_to_pose.xml
+    # Recoveries for every failure, no spin, a short back-up, and no waiting.
+    default_nav_to_pose_bt_xml: $(find-pkg-share mini_pupper_4_mujoco)/config/navigate_to_pose_fast.xml
     default_nav_through_poses_bt_xml: $(find-pkg-share mini_pupper_4_mujoco)/config/navigate_through_poses.xml
     navigators: ["navigate_to_pose", "navigate_through_poses"]
     navigate_to_pose:
@@ -77,28 +83,34 @@ controller_server:
     goal_checker_plugins: ["general_goal_checker"]
     controller_plugins: ["FollowPath"]
     progress_checker:
-      plugin: nav2_controller::SimpleProgressChecker
-      required_movement_radius: 0.02
-      movement_time_allowance: 30.0
+      # Progress on SLAM's map pose (map -> base_link), not on the odometry: the odometry counts the commanded walk, so
+      # a robot walking in place never fails Nav2's simple check.
+      plugin: mini_pupper_4_nav_plugins::MapProgressChecker
+      required_movement_radius: 0.10
+      movement_time_allowance: 8.0
     general_goal_checker:
       plugin: nav2_controller::SimpleGoalChecker
       stateful: true
-      xy_goal_tolerance: 0.05   # a larger tolerance can report arrival on the top step, short of the platform
+      xy_goal_tolerance: 0.10   # wider than the map pose's error: at 0.05 a robot beside a wall can be held short of
+                                # its goal by the forward stop box
       yaw_goal_tolerance: 0.35
     FollowPath:
       # Regulated Pure Pursuit: the robot walks forward toward a point a little ahead on the path, steering as it
-      # goes. No sideways walking, no turning in place and never slower than 0.08 m/s (see the top of the file).
+      # goes. No sideways walking and never slower than 0.08 m/s (see the top of the file).
       plugin: "nav2_regulated_pure_pursuit_controller::RegulatedPurePursuitController"
-      desired_linear_vel: 0.10
+      desired_linear_vel: 0.12
       lookahead_dist: 0.12   # short, to cut corners less
       min_lookahead_dist: 0.10
       max_lookahead_dist: 0.18
       lookahead_time: 1.5
       use_velocity_scaled_lookahead_dist: false
-      rotate_to_heading_angular_vel: 0.5
-      use_rotate_to_heading: false   # no turning in place
-      rotate_to_heading_min_angle: 0.5
-      max_angular_accel: 2.0
+      # Turning on the spot: a tight forward arc beside a wall is held by the forward stop box, a turn on the spot is
+      # not. On a flat floor the RL walker turns on the spot reliably at 0.6 rad/s but not always at 0.3-0.4, so the
+      # turn is commanded at 0.6 at once: max_angular_accel must not ramp it up through the slow band.
+      rotate_to_heading_angular_vel: 0.6
+      use_rotate_to_heading: true
+      rotate_to_heading_min_angle: 0.3
+      max_angular_accel: 10.0
       transform_tolerance: 0.3
       min_approach_linear_velocity: 0.08   # the final approach to the platform crosses the steps
       approach_velocity_scaling_dist: 0.3
@@ -138,7 +150,7 @@ local_costmap:
         enabled: true
         observation_sources: scan
         scan:
-          topic: /scan
+          topic: /scan_costmap   # level scans only: tilted ones draw walls that are not there
           data_type: LaserScan
           clearing: true
           marking: true
@@ -160,18 +172,20 @@ global_costmap:
       # Under simulated time the deadline is set before the first /clock arrives (now() = 0): with the default 60 s,
       # a costmap started after a minute of simulation gives up at once. Wait as long as it takes.
       initial_transform_timeout: 100000.0
-      resolution: 0.05
+      resolution: 0.025   # the map's cells (slam_robot.yaml)
       width: 6
       height: 6
       origin_x: -3.0
       origin_y: -3.0
       track_unknown_space: true
       # For the planner only. Smac 2D refuses a start whose centre cell is inscribed (within the footprint's 0.08 m
-      # of a wall), so a robot that has drifted against a wall would get no plan. With a near-zero radius only
-      # real wall cells block the start; the smooth inflation below keeps plans to the passages' centres. The local
-      # costmap, the controller, the behaviours and the collision monitor use the true footprint.
+      # of a wall), so a robot that has drifted against a wall would get no plan: the radius is a little under the
+      # body's half width. A plan keeps the centre that far from every wall and wall end (with a near-zero radius the
+      # plan rounds a wall's end one cell away and the body's shoulder catches it). The smooth inflation below keeps
+      # plans to the passages' centres. The local costmap, the controller, the behaviours and the collision monitor
+      # use the true footprint.
       footprint: "[]"
-      robot_radius: 0.02
+      robot_radius: 0.06
       # Fixed bounds allow goals in unexplored parts of the obstacle course.
       # The obstacle layer accumulates scans; SLAM Toolbox still publishes /map.
       plugins: ["static_layer", "obstacle_layer", "inflation_layer"]
@@ -184,7 +198,7 @@ global_costmap:
         enabled: true
         observation_sources: scan
         scan:
-          topic: /scan
+          topic: /scan_costmap   # level scans only: tilted ones draw walls that are not there
           data_type: LaserScan
           clearing: true
           marking: true
@@ -226,7 +240,7 @@ planner_server:
       max_iterations: 100000
       max_on_approach_iterations: 1000
       max_planning_time: 2.0
-      cost_travel_multiplier: 2.0
+      cost_travel_multiplier: 4.0   # the middle of a passage rather than the shortest line
       use_final_approach_orientation: false
       smoother:
         max_iterations: 1000
@@ -249,7 +263,9 @@ behavior_server:
     use_sim_time: false
     local_costmap_topic: local_costmap/costmap_raw
     global_costmap_topic: global_costmap/costmap_raw
-    local_footprint_topic: local_costmap/published_footprint
+    # The body inset 1-2 cm (behavior_footprint.py): with the padded footprint a wall beside the robot refuses every
+    # back-up. No back-up while the robot is or was just tilted (stairs).
+    local_footprint_topic: behavior_footprint
     global_footprint_topic: global_costmap/published_footprint
     cycle_frequency: 10.0
     behavior_plugins: ["spin", "backup", "drive_on_heading", "wait"]
@@ -310,13 +326,13 @@ collision_monitor:
     source_timeout: 2.0
     base_shift_correction: true
     stop_pub_timeout: 2.0
-    # Two stop polygons that cannot hold the robot against a wall (a footprint-sized stop box would block every
-    # command once a wall touches the body, moving away included):
-    # - PolygonInset: 2 cm inside the body. A wall cannot get inside it, so it only stops on gross penetration.
-    # - VelocityPolygonStop: chosen by the commanded direction. Each box reaches 3 cm beyond the body on the side
-    #   the robot moves toward and stays inside the body on the others: motion toward a touching wall stops,
-    #   motion away from it passes.
-    polygons: ["PolygonInset", "VelocityPolygonStop"]
+    # Stop boxes that cannot hold the robot against a wall (a footprint-sized stop box would block every command once
+    # a wall touches the body, moving away included). VelocityPolygonStop is chosen by the commanded direction: each
+    # box reaches beyond the body only on the side the robot moves toward, so motion toward a touching wall stops and
+    # motion away from it passes. Nothing stops a turn on the spot ("stopped" is a token box inside the body). The
+    # forward box is the body's width and reaches 3 cm past the nose. PolygonInset is defined but not used: the body
+    # is narrower than it assumes, so a wall alongside could get inside it and stop every command.
+    polygons: ["VelocityPolygonStop"]
     PolygonInset:
       type: polygon
       points: "[[0.10, 0.05], [0.10, -0.05], [-0.09, -0.05], [-0.09, 0.05]]"
@@ -336,7 +352,7 @@ collision_monitor:
       # The first match wins. "stopped" comes first: at rest the direction reads 0, which would match "forward".
       velocity_polygons: ["stopped", "forward", "left", "right", "backward"]
       stopped:
-        points: "[[0.10, 0.05], [0.10, -0.05], [-0.09, -0.05], [-0.09, 0.05]]"
+        points: "[[0.04, 0.01], [0.04, -0.01], [0.02, -0.01], [0.02, 0.01]]"
         linear_min: 0.0
         linear_max: 0.005
         theta_min: -2.0
@@ -344,7 +360,7 @@ collision_monitor:
         direction_start_angle: -3.1416
         direction_end_angle: 3.1416
       forward:
-        points: "[[0.15, 0.05], [0.15, -0.05], [-0.09, -0.05], [-0.09, 0.05]]"
+        points: "[[0.15, 0.07], [0.15, -0.07], [0.10, -0.07], [0.10, 0.07]]"
         linear_min: 0.0
         linear_max: 1.0
         theta_min: -2.0
@@ -368,7 +384,7 @@ collision_monitor:
         direction_start_angle: -2.09
         direction_end_angle: -1.05
       backward:
-        points: "[[0.10, 0.05], [0.10, -0.05], [-0.14, -0.05], [-0.14, 0.05]]"
+        points: "[[-0.09, 0.09], [-0.09, -0.09], [-0.16, -0.09], [-0.16, 0.09]]"
         linear_min: 0.0
         linear_max: 1.0
         theta_min: -2.0

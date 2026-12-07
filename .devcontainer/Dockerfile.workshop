@@ -1,0 +1,104 @@
+# Mini Pupper 4 workshop image: ROS 2 Jazzy, the MuJoCo simulation, SLAM, Nav2, RViz in the browser (noVNC), the workspace
+# prebuilt. No Gazebo. Built from the repository root, for amd64 and arm64:
+#   docker buildx build --platform linux/amd64,linux/arm64 -f .devcontainer/Dockerfile.workshop -t <image> .
+ARG ROS_DISTRO=jazzy
+
+# Only the packages' manifests, so that the system dependencies are installed in a layer of their own: a change to the
+# code then rebuilds (and downloads) only the last layers.
+FROM ros:${ROS_DISTRO}-ros-base AS manifests
+COPY src /src
+RUN mkdir /manifests && cd /src && \
+    find . \( -name package.xml -o -name COLCON_IGNORE -o -name AMENT_IGNORE -o -name CATKIN_IGNORE \) -exec cp --parents {} /manifests \;
+
+FROM ros:${ROS_DISTRO}-ros-base
+
+ARG USERNAME=ros_user
+ARG USER_UID=1000
+ARG USER_GID=$USER_UID
+ENV ROS_DISTRO=$ROS_DISTRO
+ENV DEBIAN_FRONTEND=noninteractive
+ENV ROS_WORKSPACE=/home/${USERNAME}/ros2_ws
+ENV DISPLAY=:99
+ENV LIBGL_ALWAYS_SOFTWARE=1
+SHELL ["/bin/bash", "-euo", "pipefail", "-c"]
+
+RUN if id -u ${USER_UID} ; then userdel $(id -unr ${USER_UID}); fi
+
+# hadolint ignore=DL3008
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    git sudo gosu tmux xterm less nano bash-completion python3-pip \
+    xvfb x11vnc novnc websockify openbox dbus-x11 x11-utils libgl1-mesa-dri \
+    python3-colcon-common-extensions python3-rosdep python3-serial \
+    ros-${ROS_DISTRO}-rviz2 \
+    ros-${ROS_DISTRO}-nav2-bringup \
+    ros-${ROS_DISTRO}-navigation2 \
+    ros-${ROS_DISTRO}-slam-toolbox \
+    ros-${ROS_DISTRO}-robot-localization \
+    ros-${ROS_DISTRO}-robot-state-publisher \
+    ros-${ROS_DISTRO}-joint-state-publisher \
+    ros-${ROS_DISTRO}-xacro \
+    ros-${ROS_DISTRO}-teleop-twist-keyboard \
+    ros-${ROS_DISTRO}-rmw-cyclonedds-cpp && \
+    rm -rf /var/lib/apt/lists/*
+
+# The bridge robot_link uses to reach a real robot (zenoh-bridge-ros2dds, a pinned release, checked)
+ARG TARGETARCH
+ARG ZENOH_BRIDGE=1.10.2
+RUN case "${TARGETARCH}" in \
+      amd64) arch=x86_64; sum=d6c3ff1c6886b9a284dd2b192a0acbdd5240aea266ad07e8febfcc0b6bce06bc ;; \
+      arm64) arch=aarch64; sum=af4ee9ee4b442a88dcff9051c56ff853025efbaf6ffb8405f7bc24a761b7b9da ;; \
+      *) echo "no bridge for ${TARGETARCH}"; exit 1 ;; \
+    esac && \
+    python3 -c "import sys, urllib.request; urllib.request.urlretrieve(sys.argv[1], '/tmp/zb.zip')" \
+      "https://github.com/eclipse-zenoh/zenoh-plugin-ros2dds/releases/download/${ZENOH_BRIDGE}/zenoh-plugin-ros2dds-${ZENOH_BRIDGE}-${arch}-unknown-linux-gnu-standalone.zip" && \
+    echo "${sum}  /tmp/zb.zip" | sha256sum -c - && \
+    python3 -c "import zipfile; zipfile.ZipFile('/tmp/zb.zip').extract('zenoh-bridge-ros2dds', '/usr/local/bin')" && \
+    chmod 755 /usr/local/bin/zenoh-bridge-ros2dds && rm /tmp/zb.zip
+
+# The simulator and the learned policies' code. --no-deps keeps PyTorch out (only training needs it).
+RUN python3 -m pip install --no-cache-dir --break-system-packages "mujoco==3.7.0" && \
+    python3 -m pip install --no-cache-dir --break-system-packages --no-deps \
+      "mp4-sim @ git+https://github.com/mangdangroboticsclub/mini_pupper_4_sim.git@v0.2.0" \
+      "mp4-rl @ git+https://github.com/mangdangroboticsclub/mini_pupper_4_rl.git@64021d25e2c31798e64d59916ecb94ed6aa60041"
+
+RUN groupadd --gid ${USER_GID} ${USERNAME} && \
+    useradd --uid ${USER_UID} --gid ${USER_GID} -m -s /bin/bash ${USERNAME} && \
+    usermod -aG sudo,dialout,video ${USERNAME} && \
+    echo "${USERNAME} ALL=(ALL) NOPASSWD:ALL" > /etc/sudoers.d/${USERNAME} && chmod 0440 /etc/sudoers.d/${USERNAME}
+
+# The workspace's system dependencies (Gazebo's packages are skipped; the Gazebo package itself only installs files)
+COPY --from=manifests --chown=${USERNAME}:${USERNAME} /manifests ${ROS_WORKSPACE}/src
+WORKDIR ${ROS_WORKSPACE}
+# as root, without sudo (sudo doesn't work in an emulated build for another architecture)
+RUN apt-get update && rosdep update --rosdistro ${ROS_DISTRO} && \
+    rosdep install --from-paths src --ignore-src -y --rosdistro ${ROS_DISTRO} \
+      --skip-keys "gz_ros2_control ros_gz_bridge ros_gz_sim controller_manager joint_state_broadcaster joint_trajectory_controller ldlidar_stl_ros2" && \
+    rm -rf /var/lib/apt/lists/*
+USER ${USERNAME}
+RUN rosdep update --rosdistro ${ROS_DISTRO} && \
+    echo "source /opt/ros/${ROS_DISTRO}/setup.bash" >> ~/.bashrc && \
+    echo "source ${ROS_WORKSPACE}/install/setup.bash" >> ~/.bashrc && \
+    echo "export MP4_MODE=\${MP4_MODE:-sim}" >> ~/.bashrc
+USER root
+
+COPY .devcontainer/start_vnc.sh /usr/local/bin/start_vnc
+COPY .devcontainer/configure_dds.sh /usr/local/bin/configure_dds
+COPY .devcontainer/setup_check.sh /usr/local/bin/setup_check
+COPY .devcontainer/robot_link.sh /usr/local/bin/robot_link
+COPY .devcontainer/entrypoint.sh /entrypoint.sh
+RUN chmod +x /usr/local/bin/start_vnc /usr/local/bin/configure_dds /usr/local/bin/setup_check /usr/local/bin/robot_link /entrypoint.sh
+
+# The workspace, prebuilt
+COPY --chown=${USERNAME}:${USERNAME} src ${ROS_WORKSPACE}/src
+USER ${USERNAME}
+RUN set +u && source /opt/ros/${ROS_DISTRO}/setup.bash && \
+    colcon build --cmake-args -DBUILD_TESTING=OFF && rm -rf build log
+USER root
+
+ENV DEBIAN_FRONTEND=
+ENV MP4_MODE=sim
+ENV RVIZ_DISPLAY=:100
+ENV RVIZ_VNC_PORT=5901
+ENV RVIZ_NOVNC_PORT=6082
+SHELL ["/bin/bash"]
+ENTRYPOINT ["/entrypoint.sh"]

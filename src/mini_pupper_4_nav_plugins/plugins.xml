@@ -1,0 +1,7 @@
+<class_libraries>
+  <library path="mini_pupper_4_nav_plugins">
+    <class type="mini_pupper_4_nav_plugins::MapProgressChecker" base_class_type="nav2_core::ProgressChecker">
+      <description>Nav2's simple progress checker on the robot's pose in the map frame (SLAM), not the pose the controller is given (odometry)</description>
+    </class>
+  </library>
+</class_libraries>

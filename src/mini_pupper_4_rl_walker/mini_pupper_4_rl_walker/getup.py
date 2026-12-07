@@ -30,7 +30,7 @@ from pathlib import Path
 import numpy as np
 from mp4_rl.common import policy as P
 from mp4_rl.common.policy_file import NumpyPolicy
-from mp4_rl.deploy.runner import runner as rn
+from mp4_rl.deploy.runner import checks, runner as rn
 from mp4_rl.deploy.runner.estimators import FallDetector, GravityFilter, getup_phase
 
 from .walker import Walker
@@ -54,7 +54,8 @@ class GetupPolicy:
         self.phase_s = float(meta.get("getup_phase_s") or 0.0)
         if self.phase_s <= 0:
             raise ValueError(f"{policy_dir}: no phase clock (meta getup_phase_s)")
-        refusal = P.calibration_refusal(meta, contract)
+        _, self.contract_path, refusal = rn.policy_calibration(policy_dir, meta)
+        refusal = refusal or P.calibration_refusal(meta, contract)
         if refusal:
             raise ValueError(refusal)
         self.decoder = P.ActionDecoder(contract, self.policy.scale, band_deg=P.policy_band_deg(meta),
@@ -71,6 +72,9 @@ class Locomotion:
                  max_getups: int = GETUP_MAX, phase_restart_s: float = PHASE_RESTART_S, log=print):
         self.walker = Walker(walker_dir)
         self.getup = GetupPolicy(getup_dir, self.walker.c)
+        refusal = checks.pair_calibration_refusal(self.walker.contract_path, self.getup.contract_path)
+        if refusal:
+            raise ValueError(refusal)
         self.timeout_s, self.max_getups, self.phase_restart_s = float(timeout_s), int(max_getups), float(phase_restart_s)
         self.log = log
         self.gf = GravityFilter()
@@ -108,7 +112,7 @@ class Locomotion:
         pos = self.walker.latest
         return math.degrees(float(np.sqrt(np.mean(pos ** 2))))
 
-    def step(self, gyro, gravity, cmd, t: float):
+    def step(self, gyro, gravity, cmd, t: float, spin=None):
         """One 20 ms decision at time ``t``: joint targets (URDF convention), or None (given up: hold)."""
         w = self.walker
         if w.latest is None:
@@ -155,7 +159,7 @@ class Locomotion:
             return None
         if self.mode == WALK:
             self.cmd_nonzero = bool(np.abs(np.asarray(cmd, dtype=float)).max() > 1e-3)
-            return w.step(gyro, gravity, cmd)
+            return w.step(gyro, gravity, cmd, spin)
         g = self.getup
         obs = P.assemble_observation(np.asarray(gyro, float), np.asarray(gravity, float),
                                      getup_phase(t - self.t_phase, g.phase_s), pos - g.decoder.obs_offset,

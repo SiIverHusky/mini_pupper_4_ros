@@ -21,3 +21,10 @@ The tests drive the fake servo board `tests/cpu/fake_esp32.py` of the same
 `mini_pupper_4_rl` commit, imported from a checkout given by `MP4_RL_REPO`.
 It is not copied into this package.
 They also use that commit's test calibration, `tests/cpu/data/sku2_contract_test.json`.
+
+The session-style fake board `test/fake_firmware_dev.py` subclasses that fake
+and follows the link rules of the servo board firmware
+[minipupper_4_mcu](https://github.com/mangdangroboticsclub/minipupper_4_mcu)
+(branch `firmware-dev`, `main/pi/rl_link.cc`, Apache-2.0); no firmware code is
+copied. The `current` servo mode's gains are that firmware's walking preset
+(`main/robot/moves_mpe.inc`).

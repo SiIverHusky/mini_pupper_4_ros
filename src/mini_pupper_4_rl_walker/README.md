@@ -64,6 +64,7 @@ ros2 topic echo /locomotion/state
 | `/cmd_vel` | `geometry_msgs/Twist` | subscribed | `linear.x`, `linear.y`, `angular.z`. |
 | `/joint_states` | `sensor_msgs/JointState` | subscribed | Expected at 200 Hz; each message is one 5 ms joint sample. |
 | `/imu/data` | `sensor_msgs/Imu` | subscribed | Orientation, angular velocity and linear acceleration. |
+| `/stall` | `std_msgs/Bool` | subscribed | Only with `burst_vx`: the odometry's stall watch. |
 | `/joint_trajectory_controller/joint_trajectory` | `trajectory_msgs/JointTrajectory` | published | One point, 12 joints, every 20 ms. |
 | `/locomotion/state` | `std_msgs/String` | published | `standing`, `walking`, `fallen` or `getting_up`, every 20 ms. |
 
@@ -74,9 +75,33 @@ The walker clamps commands to the range it was trained on:
 
 | Field | Limit |
 | --- | --- |
-| `linear.x` | ±0.12 m/s |
+| `linear.x` | ±0.12 m/s; forward up to `vx_max` (at most 0.20 m/s) |
 | `linear.y` | ±0.08 m/s |
-| `angular.z` | ±0.6 rad/s |
+| `angular.z` | ±0.6 rad/s while walking; ±1.2 rad/s turning on the spot |
+
+A turn on the spot is a command with `linear.x` and `linear.y` both below
+0.01 m/s; the walker was trained to turn on the spot up to 2.0 rad/s.
+
+On the robot, a slow turn on the spot right after walking forward often does
+not start: the policy stands still. `turn_wz` sends every turn on the spot of
+at least 0.2 rad/s at least that fast (the bringup's launch files use 1.0 rad/s,
+in simulation too: the Nav2 settings for the RL walker rely on it).
+`turn_creep` adds a slight forward speed to such a turn; it is off by default.
+
+Three options help a walker that is held at an obstacle; all are off by
+default:
+
+- `vx_max` raises the forward cap from 0.12 m/s, up to 0.20 m/s: the walker
+  was trained on forward commands up to 0.20 m/s on flat and rough ground, and
+  up to 0.12 m/s on stairs.
+- `burst_vx`: when the odometry's stall watch reports a walk in place on
+  `/stall`, forward commands are sent at least this fast for `burst_s` seconds
+  (3 s), once per stall.
+- `climb_vx`: while the body's tilt, averaged over 1 s, is above
+  `climb_tilt_deg` (9 degrees: on a step or a slope; the gait alone stays under
+  about 8), any nonzero command walks forward at least this fast, keeping its
+  turn, until the average falls 2 degrees below the threshold. A turn on the
+  spot does not get a robot over a step. Backing up stays backing up.
 
 A command with a non-finite value is replaced by zero. When no command arrives
 for `command_timeout` seconds, the command becomes zero and the walker stands
@@ -122,6 +147,12 @@ ros2 topic echo /locomotion/state
 | `getup_max` | `10` | Get-ups before a further fall makes the node give up; `0`: the first fall ends walking (restart the node). |
 | `getup_phase_restart` | `1.0` | Seconds after the phase clock's end before it restarts while still tilted; `0`: never. |
 | `command_timeout` | `0.5` | Seconds without a command before the command becomes zero. |
+| `turn_wz` | `0.0` | Slowest turn on the spot sent, in rad/s (up to 1.2); `0`: as commanded. |
+| `turn_creep` | `0.0` | Forward speed in m/s added to a turn on the spot; `0`: off. |
+| `vx_max` | `0.12` | Forward speed cap in m/s, up to 0.20. |
+| `burst_vx`, `burst_s` | `0.0`, `3.0` | Forward speed in m/s for `burst_s` seconds after a reported stall; `0`: off. |
+| `climb_vx`, `climb_tilt_deg` | `0.0`, `9.0` | Forward speed in m/s while the 1 s mean tilt is over `climb_tilt_deg`; `0`: off. |
+| `rt_priority` | `0` | 1-99: run the node under `SCHED_FIFO` (on the robot, so the policy keeps its 50 Hz); needs an rtprio limit. |
 | `trajectory_topic` | `/joint_trajectory_controller/joint_trajectory` | JointTrajectory output topic. |
 
 ## Understand how the policy is loaded
@@ -130,8 +161,13 @@ ros2 topic echo /locomotion/state
 reader and checks it:
 
 1. The policy must be a walking policy.
-2. The policy's calibration must match the SKU2 calibration contract in
-   `mp4_sim`; the walker refuses to start otherwise.
+2. The robot's calibration travels with the policy: the folder's
+   `*_contract.json`, as on the robot's runner. A folder without one is
+   refused, and so is a walker and get-up pair whose calibration files
+   differ. The policy's calibration must match that contract. To run a robot
+   with its own calibration, export its policies with
+   `mp4_rl.common.export --from-policy ... --contract ...` (see the
+   `mini_pupper_4_rl` documentation) and give the folders to the node.
 3. The action decoder takes its band, bounds, stand offset and filter from the
    policy's metadata, and the observation history length from the same
    metadata.
@@ -169,5 +205,8 @@ both are below `1e-6`.
   between the walking and the get-up policy, without ROS.
 - `mini_pupper_4_rl_walker/walker_node.py`: the `walker` node.
 - `test/parity_play.py`: the comparison with the RL tutorial's `play.py`.
+- `test/test_turn_command.py`, `test/test_policy_calibration.py`: unit tests
+  without ROS (`python3 -m pytest test/test_turn_command.py
+  test/test_policy_calibration.py` with this package on `PYTHONPATH`).
 
 See [PROVENANCE.md](PROVENANCE.md) for source attribution.
