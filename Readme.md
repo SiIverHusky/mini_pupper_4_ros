@@ -1,4 +1,4 @@
-# Mini Pupper 4 ROS 2 Workshop
+# Mini Pupper 4+ ROS 2
 
 Use this workspace to build ROS 2 Jazzy packages, simulate Mini Pupper 4+, and
 connect to a physical robot. Run the software in the supplied Dev Containers;
