@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """RViz: the robot, the scan, the map, the plan. Start it first and watch each layer appear. Send a goal with the
-"Nav2 Goal" button (map frame). With MP4_MODE=robot it shows the real robot (robot_link connects it): goals with the
-"2D Goal Pose" button."""
+"2D Goal Pose" button (map frame): it publishes /goal_pose, which Nav2's bt_navigator subscribes to. With MP4_MODE=robot
+it shows the real robot (robot_link connects it)."""
 import os
 
 from launch import LaunchDescription

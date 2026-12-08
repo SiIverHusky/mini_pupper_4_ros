@@ -72,7 +72,7 @@ locomotion layer, and the odometry layer the same `spawn` as the simulator: in
 simulation the EKF starts at the spawn pose, so the map lines up with the
 maze. Nav2 needs about 20 seconds to become active.
 
-Then send a goal with RViz2's **Nav2 Goal** button, or from a terminal:
+Then send a goal with RViz2's **2D Goal Pose** button, or from a terminal:
 
 ```bash
 ros2 action send_goal /navigate_to_pose nav2_msgs/action/NavigateToPose \
@@ -382,8 +382,9 @@ default the laptop sends only `/goal_pose` and `/cmd_vel_smoothed`;
   the robot.
 - `config/slam_robot.yaml`: SLAM Toolbox for narrow passages, on the robot and
   in simulation.
-- `config/stack.rviz`: the RViz2 view, sized to fill the workshop desktop
-  (1600 x 900).
+- `config/stack.rviz`: the RViz2 view in simulation, sized to fill the workshop
+  desktop (1600 x 900): a 3D view of the robot's model, the scan, the map and
+  Nav2's costmaps and plans, with the **2D Goal Pose** tool.
 - `test/`: tests of the stall watch and the back-up footprint.
 
 In simulation the Nav2 parameters files are `mini_pupper_4_mujoco`'s

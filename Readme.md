@@ -115,7 +115,8 @@ setup_check
 ```
 
 Then open <http://localhost:6082/vnc.html?autoconnect=true&resize=scale>: RViz2
-shows a grid with panels on both sides. Press **Ctrl-C** to end the check.
+shows a grid on a dark background, with the Displays panel on the left. Press
+**Ctrl-C** to end the check.
 
 ## 5. Build after editing source
 

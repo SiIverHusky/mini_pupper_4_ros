@@ -41,7 +41,7 @@ else
 fi
 echo
 echo "Now open this address in your web browser: http://localhost:6082/vnc.html?autoconnect=true&resize=scale"
-echo "You should see RViz: a grid in the middle, with panels on both sides."
+echo "You should see RViz: a grid on a dark background, with the Displays panel on the left."
 echo
 [ $ok -eq 0 ] && echo "setup check: PASS" || echo "setup check: FAIL"
 echo "Press Ctrl-C when you've seen RViz in the browser."
