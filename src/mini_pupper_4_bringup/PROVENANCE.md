@@ -8,7 +8,8 @@ top of each. `config/slam_robot.yaml` is `mini_pupper_4_navigation`'s
 `config/slam_toolbox.yaml` with the changes listed at the top of the file.
 `config/stack.rviz` is `config/robot.rviz` (its displays are those of
 `mini_pupper_4_navigation`'s `rviz/maze.rviz`) with a 3D view, a display for
-the raw scan and fewer tools.
+the raw scan, fewer panels and tools, the TF display limited to five frames,
+the scan in one colour and a smaller grid.
 
 They start nodes and use configuration files from other packages, which are
 not copied here:

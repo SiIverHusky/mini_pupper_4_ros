@@ -343,9 +343,10 @@ ros2 run teleop_twist_keyboard teleop_twist_keyboard --ros-args -r cmd_vel:=cmd_
 ```
 
 Only topics cross the link. The bridge carries services and actions only
-between CycloneDDS nodes, and the robot uses Fast DDS, so `ros2 action
-send_goal`, RViz2's **Nav2 Goal** and the Nav2 panels don't reach the robot. By
-default the laptop sends only `/goal_pose` and `/cmd_vel_smoothed`;
+between CycloneDDS nodes, and the robot uses Fast DDS, so a goal sent as an
+action (`ros2 action send_goal`, or Nav2's own RViz2 tool and panel) doesn't
+reach the robot: **2D Goal Pose** publishes the `/goal_pose` topic, which
+does. By default the laptop sends only `/goal_pose` and `/cmd_vel_smoothed`;
 `robot_link IP --all` sends every topic. `robot_link --stop` disconnects.
 
 ## Known limitations
