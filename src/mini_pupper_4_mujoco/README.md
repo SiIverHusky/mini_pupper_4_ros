@@ -373,7 +373,8 @@ Pass another file with `nav_params:=/path/to/nav2.yaml`.
   (`python3 -m pytest test/test_layouts.py`).
 - `test/test_scan_resample.py`: the scan leveller's resampling to a fixed beam
   count (needs a sourced ROS 2).
-- `urdf/mini_pupper_4.urdf.xacro`: the SKU2 description with `lidar_link` and
-  `imu_link`.
+- `urdf/mini_pupper_4.urdf.xacro`: the SKU2 description with `lidar_link`,
+  `imu_link` and, for RViz2 only, the display and the Raspberry Pi
+  (`display_*_link`, `pi_*_link`).
 
 See [PROVENANCE.md](PROVENANCE.md) for source attribution.

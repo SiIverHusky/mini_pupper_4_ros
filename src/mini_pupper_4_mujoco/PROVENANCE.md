@@ -14,9 +14,14 @@ same way as in `play.py` of the
 [Mini Pupper RL tutorial](https://github.com/ugsfume/mini-pupper-rl-tutorial).
 
 `urdf/mini_pupper_4.urdf.xacro` includes the unchanged
-`mini_pupper_4_description/urdf/sku_2_urdf_fixed.urdf` and adds `lidar_link`
-and `imu_link`. The LiDAR position and the IMU frame match the
-`mini_pupper_4_sim` SKU2 model.
+`mini_pupper_4_description/urdf/sku_2_urdf_fixed.urdf` and adds `lidar_link`,
+`imu_link` and the visual-only `display_*_link` and `pi_*_link`. The LiDAR
+position and the IMU frame match the `mini_pupper_4_sim` SKU2 model. The
+display and the Raspberry Pi are that model's `acc_display_*` and `acc_pi_*`
+visual geoms (`src/mp4_sim/robot/assets/sku_2/pupper.xml` at tag `v0.2.0`):
+the same poses and colours, one link per mesh, with the meshes in
+`mini_pupper_4_description/meshes/parts/`. The screen's face texture is left
+out.
 
 ## RL walker
 

@@ -94,7 +94,9 @@ ros2 topic list | grep '^/tf'
 - `meshes/`: original collision STL geometry plus 36 colored visual parts in
   `meshes/parts/`, referenced through
   `package://mini_pupper_4_description/meshes/`. The yellow, dark, and gray
-  material palette matches the SKU2 model in `mpx-sandbox`.
+  material palette matches the SKU2 model in `mpx-sandbox`. The six
+  `meshes/parts/acc_*.stl` files are the front display and the Raspberry Pi;
+  `mini_pupper_4_mujoco`'s `urdf/mini_pupper_4.urdf.xacro` uses them.
 - `config/standing_joint_states.yaml`: standing joint positions and 30 Hz
   publisher settings.
 - `launch/visualization.launch.py`: model, joint-state, and RViz2 launch.
