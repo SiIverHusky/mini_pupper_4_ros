@@ -95,8 +95,10 @@ ros2 topic list | grep '^/tf'
   `meshes/parts/`, referenced through
   `package://mini_pupper_4_description/meshes/`. The yellow, dark, and gray
   material palette matches the SKU2 model in `mpx-sandbox`. The six
-  `meshes/parts/acc_*.stl` files are the front display and the Raspberry Pi;
-  `mini_pupper_4_mujoco`'s `urdf/mini_pupper_4.urdf.xacro` uses them.
+  `meshes/parts/acc_*.stl` files are the front display and the Raspberry Pi,
+  and `meshes/parts/display_face.dae` with `screen_face.png` is the face on
+  the display's screen; `mini_pupper_4_mujoco`'s
+  `urdf/mini_pupper_4.urdf.xacro` uses them.
 - `config/standing_joint_states.yaml`: standing joint positions and 30 Hz
   publisher settings.
 - `launch/visualization.launch.py`: model, joint-state, and RViz2 launch.

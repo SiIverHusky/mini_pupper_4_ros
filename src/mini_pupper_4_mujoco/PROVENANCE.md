@@ -20,8 +20,9 @@ position and the IMU frame match the `mini_pupper_4_sim` SKU2 model. The
 display and the Raspberry Pi are that model's `acc_display_*` and `acc_pi_*`
 visual geoms (`src/mp4_sim/robot/assets/sku_2/pupper.xml` at tag `v0.2.0`):
 the same poses and colours, one link per mesh, with the meshes in
-`mini_pupper_4_description/meshes/parts/`. The screen's face texture is left
-out.
+`mini_pupper_4_description/meshes/parts/`. `display_face_link` is the same
+model's `base_screen_face` geom with its `screen_face` texture, as a Collada
+mesh (see `mini_pupper_4_description/PROVENANCE.md`).
 
 ## RL walker
 

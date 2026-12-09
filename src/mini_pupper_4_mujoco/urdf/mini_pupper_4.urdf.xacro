@@ -3,9 +3,10 @@
      lidar_link: the LD06's centre as in mini_pupper_4_sim's SKU2 model, 0.0434 m ahead of base_link and 0.045 m up,
      yawed -90 degrees (mini_pupper_4_gazebo and mini_pupper_4_navigation mount it at -0.0612 0.0005 0.0685);
      imu_link: the MuJoCo model's IMU site, at the base origin with the base's axes;
-     display_*_link, pi_*_link: the front display and the Raspberry Pi of mini_pupper_4_sim's SKU2 model, for RViz only
-     (no collision, no inertia). Their meshes are in base_link's frame, as in that model. One link per part: RViz
-     draws all of a link's visuals in the first one's material. -->
+     display_*_link, pi_*_link: the front display, the face on its screen and the Raspberry Pi of mini_pupper_4_sim's
+     SKU2 model, for RViz only (no collision, no inertia). Their meshes are in base_link's frame, as in that model. One
+     link per part: RViz draws all of a link's visuals in the first one's material. The face is a Collada mesh that
+     carries its own textured material, so its link sets none. -->
 <robot name="mini_pupper_4" xmlns:xacro="http://www.ros.org/wiki/xacro">
   <xacro:arg name="lidar_xyz" default="0.0434 0.0 0.045"/>
   <xacro:arg name="lidar_yaw" default="-1.5708"/>
@@ -43,6 +44,16 @@
   </xacro:macro>
   <xacro:accessory name="display_housing" rgba="1 0.88 0.2 1"/>
   <xacro:accessory name="display_screen" rgba="0.02 0.02 0.02 1"/>
+  <link name="display_face_link">
+    <visual>
+      <geometry><mesh filename="package://mini_pupper_4_description/meshes/parts/display_face.dae"/></geometry>
+    </visual>
+  </link>
+  <joint name="display_face_joint" type="fixed">
+    <parent link="base_link"/>
+    <child link="display_face_link"/>
+    <origin xyz="0 0 0" rpy="0 0 0"/>
+  </joint>
   <xacro:accessory name="pi_pcb" rgba="0.08 0.38 0.18 1"/>
   <xacro:accessory name="pi_metal" rgba="0.55 0.56 0.58 1"/>
   <xacro:accessory name="pi_black" rgba="0.05 0.05 0.06 1"/>
