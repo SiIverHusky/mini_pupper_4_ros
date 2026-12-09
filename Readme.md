@@ -110,9 +110,14 @@ checks the simulator's topics and reports how fast this computer runs the
 simulation:
 
 ```bash
-docker run -it --rm -p 6082:6082 mp4-workshop
+docker run -it --rm -p 127.0.0.1:6082:6082 -e NOVNC_BIND=0.0.0.0 -e ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST mp4-workshop
 setup_check
 ```
+
+`NOVNC_BIND=0.0.0.0` lets the browser on this computer reach the container's
+desktop, and `-p 127.0.0.1:6082:6082` keeps it to this computer.
+`ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST` keeps the container's ROS nodes to
+themselves.
 
 Then open <http://localhost:6082/vnc.html?autoconnect=true&resize=scale>: RViz2
 shows a grid on a dark background, with the Displays panel on the left. Press
